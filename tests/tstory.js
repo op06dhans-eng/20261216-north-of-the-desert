@@ -1,7 +1,7 @@
-const puppeteer = require(process.env.PUPPETEER || '/tmp/cs/node_modules/puppeteer-core');
+const puppeteer = require('/tmp/cs/node_modules/puppeteer-core');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const b = await puppeteer.launch({ protocolTimeout: 600000, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files'] });
+  const b = await puppeteer.launch({ protocolTimeout: 600000, executablePath: process.env.PUPPETEER || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files'] });
   const p = await b.newPage(); await p.setViewport({ width: 1100, height: 700 });
   const errs = []; p.on('pageerror', e => errs.push('PAGE ' + e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
   await p.goto(`file://${__dirname}/../index.html?solo=han&low=1`, { waitUntil: 'load' });

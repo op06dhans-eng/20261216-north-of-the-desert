@@ -21,10 +21,12 @@
       src.updateMatrixWorld(true);
       const inv = new T.Matrix4().copy(src.matrixWorld).invert();
       const buckets = new Map(), keep = [];
-      src.traverse(o => { if (!o.isMesh) return; if (o.userData.keep) { keep.push(o); return; }
+      const keepG = [];
+      (function walk(o) { if (o.userData && o.userData.keepGroup) { keepG.push(o); return; } if (o.isMesh) visit(o); for (const c of o.children) walk(c); })(src);
+      function visit(o) { if (!o.isMesh) return; if (o.userData.keep) { keep.push(o); return; }
         let g = o.geometry; if (g.index) g = g.toNonIndexed(); else g = g.clone();
         g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, o.matrixWorld));
-        const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { m: o.material, gs: [] }); buckets.get(key).gs.push(g); });
+        const key = o.material.uuid; if (!buckets.has(key)) buckets.set(key, { m: o.material, gs: [] }); buckets.get(key).gs.push(g); }
       const out = new T.Group(); out.userData = src.userData;
       for (const { m, gs } of buckets.values()) {
         let n = 0; for (const g of gs) n += g.attributes.position.count;
@@ -34,145 +36,76 @@
         const mm = new T.Mesh(bg, m); mm.castShadow = true; mm.receiveShadow = true; out.add(mm);
         if (outline) { const og = bg.clone(); const p = og.attributes.position, nn = og.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + nn.getX(i) * .045, p.getY(i) + nn.getY(i) * .045, p.getZ(i) + nn.getZ(i) * .045); out.add(new T.Mesh(og, outlineMat())); }
       }
+      // 會動的部位（馬腿）整組保留，不合併，之後行軍時可以擺動
+      for (const o of keepG) { const c = o.clone(); const w = new T.Matrix4().multiplyMatrices(inv, o.matrixWorld); w.decompose(c.position, c.quaternion, c.scale); c.traverse(x => { if (x.isMesh) { x.castShadow = true; x.receiveShadow = true; } }); out.add(c); }
       for (const o of keep) { const w = new T.Matrix4().multiplyMatrices(inv, o.matrixWorld); const c = new T.Mesh(o.geometry, o.material); w.decompose(c.position, c.quaternion, c.scale); c.userData = o.userData; c.castShadow = true; out.add(c); if (o.userData.flag) out.userData.flag = c; }
       return out;
     }
     let _om; const outlineMat = () => (_om ||= new T.MeshBasicMaterial({ color: 0x241a12, side: T.BackSide }));
 
-    // ---------- 馬 ----------
-    // 身長約 3.4、肩高約 2.2。朝 +X 前進。
+    // ---------- 方塊風人馬：和〈出征前的軍事訓練〉的主將、騎兵同一套造型（搬自 train.html 的 rider()） ----------
+    const BOXG = geo('box', () => new T.BoxGeometry(1, 1, 1));
+    const PIV = { fl: [.2, 1.0, .7], fr: [-.2, 1.0, .7], bl: [.2, 1.0, -.7], br: [-.2, 1.0, -.7] };
+    const LEGOFF = { fl: 0, fr: .7, bl: Math.PI, br: Math.PI + .7 };
+    const IRON = 0x8f969a, WOOD_D = 0x4a3020, RED = 0xb8281c, GOLD = 0xd6a94e;
+    // 零件表：w h d 尺寸、c 顏色、x y z 位置、rx ry rz 旋轉、piv 腿的樞軸。馬朝 +Z。
+    function riderParts(o) {
+      const P = [{ w: .62, h: .7, d: 1.7, c: o.horse, x: 0, y: 1.25, z: 0 }, { w: .34, h: .8, d: .38, c: o.horse, x: 0, y: 1.75, z: .95, rx: .5 }, { w: .3, h: .32, d: .62, c: o.horse, x: 0, y: 2.15, z: 1.25 }, { w: .12, h: .4, d: .3, c: 0x2a1d14, x: 0, y: 2.0, z: .75 }, { w: .12, h: .7, d: .12, c: 0x2a1d14, x: 0, y: 1.3, z: -.95, rx: -.5 }];
+      for (const k of ['fl', 'fr', 'bl', 'br']) { const [x, , z] = PIV[k]; P.push({ w: .16, h: .95, d: .18, c: o.horse, x, y: .53, z, piv: k }, { w: .18, h: .12, d: .2, c: 0x1a1410, x, y: .06, z, piv: k }); }
+      if (o.barding != null) P.push({ w: .72, h: .5, d: 1.76, c: o.barding, x: 0, y: 1.15, z: 0 }, { w: .74, h: .08, d: 1.78, c: o.bardTrim, x: 0, y: .92, z: 0 }, { w: .36, h: .5, d: .42, c: o.barding, x: 0, y: 1.8, z: 1.0, rx: .5 }, { w: .32, h: .2, d: .5, c: o.barding, x: 0, y: 2.28, z: 1.25 });
+      // 鞍墊、鞍（主將坐騎的樣式）、轡頭
+      P.push({ w: .72, h: .1, d: 1.15, c: o.pad || RED, x: 0, y: 1.64, z: 0 }, { w: .66, h: .16, d: .8, c: 0x2a1a10, x: 0, y: 1.72, z: 0 }, { w: .4, h: .08, d: .08, c: GOLD, x: 0, y: 2.18, z: 1.5 }, { w: .34, h: .06, d: .06, c: 0x2a1a10, x: 0, y: 2.05, z: 1.1 });
+      const R = [{ w: .6, h: .22, d: .4, c: o.legs, x: 0, y: 1.66, z: 0 }, { w: .18, h: .5, d: .22, c: o.legs, x: .36, y: 1.45, z: .05 }, { w: .18, h: .5, d: .22, c: o.legs, x: -.36, y: 1.45, z: .05 },
+      { w: .52, h: .62, d: .36, c: o.tunic, x: 0, y: 2.05, z: -.02 }, { w: .36, h: .36, d: .36, c: o.skin || 0xdfb084, x: 0, y: 2.56, z: 0 },
+      { w: .16, h: .5, d: .18, c: o.arm, x: .33, y: 2.1, z: .15, rx: -.6 }, { w: .16, h: .5, d: .18, c: o.arm, x: -.33, y: 2.1, z: .15, rx: -.9 }];
+      if (o.chest != null) R.push({ w: .58, h: .44, d: .42, c: o.chest, x: 0, y: 2.12, z: -.02 }, { w: .24, h: .14, d: .4, c: o.chest, x: .36, y: 2.36, z: 0 }, { w: .24, h: .14, d: .4, c: o.chest, x: -.36, y: 2.36, z: 0 });
+      if (o.helm === 'cone') R.push({ w: .42, h: .28, d: .42, c: o.helmC, x: 0, y: 2.76, z: 0 }, { w: .26, h: .2, d: .26, c: o.helmC, x: 0, y: 2.96, z: 0 }, { w: .08, h: .24, d: .08, c: IRON, x: 0, y: 3.14, z: 0 }, { w: .44, h: .26, d: .12, c: o.helmC, x: 0, y: 2.52, z: -.2 });
+      if (o.helm === 'fur') R.push({ w: .44, h: .22, d: .44, c: o.helmC, x: 0, y: 2.78, z: 0 }, { w: .5, h: .08, d: .5, c: 0x6a4a2a, x: 0, y: 2.68, z: 0 }, { w: .1, h: .3, d: .06, c: 0x2a1d14, x: 0, y: 2.5, z: -.2 });
+      if (o.crest) R.push({ w: .08, h: .3, d: .5, c: o.crest, x: 0, y: 3.1, z: -.1 }, { w: .06, h: .36, d: .22, c: o.crest, x: 0, y: 3.3, z: -.25, rx: -.5 });  // 盔纓
+      if (o.weapon === 'lance') R.push({ w: .06, h: .06, d: 3.2, c: WOOD_D, x: -.36, y: 2.1, z: .9 }, { w: .08, h: .08, d: .4, c: 0xdfe3e6, x: -.36, y: 2.1, z: 2.6 }, { w: .14, h: .14, d: .12, c: 0x2a1a14, x: -.36, y: 2.1, z: 2.32 });
+      if (o.weapon === 'bow') R.push({ w: .06, h: 1.1, d: .06, c: 0x4a2a18, x: .42, y: 2.2, z: .45, rz: .3 }, { w: .3, h: .5, d: .16, c: 0x5a3a20, x: -.32, y: 1.6, z: -.3 });
+      if (o.weapon === 'lanceUp') R.push({ w: .06, h: 3.2, d: .06, c: WOOD_D, x: -.36, y: 2.6, z: .3 }, { w: .08, h: .4, d: .08, c: 0xdfe3e6, x: -.36, y: 4.3, z: .3 }, { w: .14, h: .12, d: .14, c: RED, x: -.36, y: 4.05, z: .3 });
+      if (o.shield) R.push({ w: .08, h: .7, d: .5, c: o.shield, x: .5, y: 2.0, z: .25 }, { w: .1, h: .22, d: .22, c: GOLD, x: .55, y: 2.0, z: .25 });
+      return { horse: P, man: R };
+    }
+    // 只要馬（兵車、畜群用）：朝 +X；bare＝沒有鞍
     function horse(col, o = {}) {
-      const g = new T.Group(), hm = M(col), dark = M(o.mane || 0x1e1612), hoof = M(0x2a2420), tack = M(o.saddle || 0x6b3a1e);
-      // 軀幹：旋成體（胸寬、腹略收、臀圓），沿 X
-      const body = mesh(g, lathe('hbody', [[.05, -1.75], [.42, -1.6], [.66, -1.2], [.7, -.6], [.62, 0], [.6, .5], [.7, 1.0], [.58, 1.45], [.2, 1.7], [.02, 1.75]], 16, 'x'), hm, 0, 1.5, 0); body.scale.set(1, 1, .82);
-      // 胸前隆起
-      const chest = ball(g, V(1.45, 1.35, 0), .5, hm, 10); chest.scale.set(.9, 1.1, .75);
-      // 脖子：由肩斜上，再彎向頭
-      limb(g, V(1.25, 1.75, 0), V(2.05, 2.85, 0), .4, .28, hm, 10);
-      ball(g, V(2.05, 2.85, 0), .28, hm, 9);
-      // 頭：顱＋面＋嘴，朝前下方（頭組的 +y 指向前下，-x 是頭頂那一側）
-      const hd = new T.Group(); hd.position.set(2.1, 2.85, 0); hd.rotation.z = -2.0; g.add(hd);
-      const skull = ball(hd, V(0, 0, 0), .3, hm, 10); skull.scale.set(1.0, .9, .85);
-      mesh(hd, lathe('hface', [[.3, 0], [.26, .35], [.22, .7], [.2, .95]], 10), hm, 0, .45, 0);
-      const muz = ball(hd, V(0, 1.0, 0), .21, M(0xd9c8b0), 8); muz.scale.set(.85, .8, 1);
-      for (const s of [-1, 1]) { ball(hd, V(-.2, .25, s * .2), .055, M(0x111111), 6); ball(hd, V(-.1, 1.02, s * .1), .035, M(0x3a2a24), 5);  // 眼、鼻孔
-        const ear = mesh(hd, geo('hear', () => new T.ConeGeometry(.08, .3, 5)), hm, -.3, -.05, s * .14); ear.rotation.z = Math.PI / 2 - .2; ear.rotation.x = s * .35; }
-      mesh(hd, geo('hbit', () => new T.TorusGeometry(.2, .03, 5, 12)), dark, .1, .9, 0);
-      mesh(hd, geo('hmn2', () => new T.BoxGeometry(.3, .26, .14)), dark, -.32, -.15, 0).rotation.z = .4;   // 額毛
-      // 額毛與鬃（沿脖子上緣一排）
-      for (let i = 0; i < 6; i++) { const t = i / 5; const p = V(1.25 + .8 * t, 1.75 + 1.1 * t, 0); const mn = mesh(g, geo('hmn', () => new T.BoxGeometry(.22, .34, .12)), dark, p.x - .18, p.y + .32, p.z); mn.rotation.z = -.9; }
-      // 四腿：前腿略向前直立，後腿有飛節
-      const leg = (x0, z0, back) => {
-        const hip = V(x0, 1.25, z0), knee = V(x0 + (back ? -.28 : .05), .72, z0), hock = V(x0 + (back ? -.12 : .08), .3, z0), toe = V(x0 + (back ? -.02 : .1), .02, z0);
-        limb(g, hip, knee, .17, .11, hm); ball(g, knee, .11, hm, 7); limb(g, knee, hock, .1, .08, hm); limb(g, hock, toe, .08, .1, hm);
-        mesh(g, geo('hhoof', () => new T.CylinderGeometry(.11, .12, .12, 7)), hoof, toe.x, .06, toe.z);
-      };
-      leg(.95, .3, 0); leg(.95, -.3, 0); leg(-.95, .32, 1); leg(-.95, -.32, 1);
-      // 尾巴：垂下再微揚
-      limb(g, V(-1.7, 1.75, 0), V(-2.1, .75, 0), .1, .18, dark);
-      // 鞍、鞍墊、肚帶、韁繩
-      if (!o.bare) { mesh(g, geo('hpad', () => new T.BoxGeometry(1.05, .12, 1.25)), M(o.padCol || 0x8a2a22), .05, 2.1, 0);
-      mesh(g, geo('hsad', () => new T.BoxGeometry(.78, .2, .72)), tack, .05, 2.22, 0);
-      mesh(g, geo('hsadf', () => new T.BoxGeometry(.12, .3, .5)), tack, .42, 2.36, 0); mesh(g, geo('hsadf', () => new T.BoxGeometry(.12, .3, .5)), tack, -.32, 2.36, 0); }
-      mesh(g, geo('hgirth', () => new T.TorusGeometry(.66, .035, 5, 16)), tack, .05, 1.5, 0).rotation.y = Math.PI / 2;
-      limb(g, V(2.85, 2.55, .12), V(1.0, 2.35, .25), .02, .02, dark, 4); limb(g, V(2.85, 2.55, -.12), V(1.0, 2.35, -.25), .02, .02, dark, 4);
-      g.userData.body = body;
+      const P = riderParts({ horse: col, pad: o.pad || RED }).horse.filter(p => !(o.bare && (p.c === (o.pad || RED) && p.d === 1.15 || p.c === 0x2a1a10 && p.d === .8)));
+      const w = new T.Group(); const g = fromParts(P); g.rotation.y = Math.PI / 2; w.add(g); w.userData.body = g; return w;
+    }
+    // 只要人（坐姿，鞍面高 2.3，給兵車上的弩手用）：朝 +X
+    function rider(side, kind) {
+      const mk = (LOOK[side] || LOOK.xn)[kind] || LOOK.han.ride; const P = riderParts(mk(0)).man;
+      const w = new T.Group(); const g = fromParts(P); g.rotation.y = Math.PI / 2; g.position.y = 2.3 - 1.66; w.add(g); return w;
+    }
+    function fromParts(parts) {
+      const g = new T.Group(), pivs = {};
+      for (const p of parts) {
+        const m = new T.Mesh(BOXG, M(p.c)); m.scale.set(p.w, p.h, p.d); m.castShadow = true; m.receiveShadow = true;
+        if (p.rx || p.ry || p.rz) { m.rotation.order = 'YXZ'; m.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0); }
+        if (p.piv) { let pv = pivs[p.piv]; if (!pv) { const [x, y, z] = PIV[p.piv]; pv = new T.Group(); pv.position.set(x, y, z); pv.userData.keepGroup = true; pv.userData.leg = { off: LEGOFF[p.piv] || 0 }; g.add(pv); pivs[p.piv] = pv; } m.position.set(p.x - pv.position.x, p.y - pv.position.y, p.z - pv.position.z); pv.add(m); }
+        else { m.position.set(p.x, p.y, p.z); g.add(m); }
+      }
       return g;
     }
-    // ---------- 人（騎在馬上，鞍面高 2.3） ----------
-    // 身高約 1.7（坐姿頭頂約 3.75）。有脖子、肩、上下臂、手、大小腿、靴。
-    function rider(side, kind, pose) {
-      const g = new T.Group(), skin = M(side === 'han' ? 0xd8b48e : 0xc89a70), team = side === 'han' ? pal.han : pal.xn;
-      const coat = kind === 'armor' ? M(0x3e434c, { metalness: .55, roughness: .4 }) : kind === 'guide' ? M(0x8a6a46) : side === 'han' ? M(team) : M(0x6a5240);
-      const trousers = M(side === 'han' ? 0x4a3a30 : 0x3a2e26), boot = M(0x2a2018), steel = M(0xc8ccd4, { metalness: .7, roughness: .3 }), wood = M(0x5a3a22), redM = M(0xc8302a), gold = M(0xd8b060);
-      const Y0 = 2.3;  // 鞍面
-      // 大腿向前下、小腿向下，腳踩鐙
-      for (const s of [-1, 1]) { const hip = V(-.05, Y0 + .05, s * .22), knee = V(.42, Y0 - .45, s * .5), ankle = V(.3, Y0 - 1.15, s * .55);
-        limb(g, hip, knee, .13, .11, trousers); ball(g, knee, .11, trousers, 7); limb(g, knee, ankle, .1, .09, trousers); const bt = mesh(g, geo('boot', () => new T.BoxGeometry(.32, .14, .16)), boot, ankle.x + .06, ankle.y - .05, ankle.z); mesh(g, geo('stir', () => new T.TorusGeometry(.12, .02, 5, 10)), steel, ankle.x, ankle.y - .06, ankle.z).rotation.y = Math.PI / 2; }
-      // 軀幹：腰細肩寬，略前傾
-      const torso = mesh(g, lathe('rtorso', [[.2, 0], [.27, .15], [.26, .4], [.3, .62], [.34, .8], [.2, .9]], 12), coat, 0, Y0, 0); torso.rotation.z = -.08;
-      // 札甲：一圈圈甲片（鐵甲騎），或皮甲胸片（刀戟、騎射）
-      if (kind === 'armor') for (let i = 0; i < 5; i++) mesh(g, geo('lam', () => new T.TorusGeometry(.29, .03, 4, 14)), M(0x2b2f36), 0, Y0 + .18 + i * .14, 0).rotation.x = Math.PI / 2;
-      if (kind === 'blade' || kind === 'ride') { const bp = mesh(g, geo('bplate', () => new T.BoxGeometry(.22, .5, .5)), M(0x7a4a2a), .22, Y0 + .5, 0); for (let i = 0; i < 3; i++) mesh(g, geo('bstrip', () => new T.BoxGeometry(.04, .06, .5)), M(0x4a2a18), .34, Y0 + .32 + i * .16, 0); }
-      if (side === 'xn') { mesh(g, geo('xfur', () => new T.TorusGeometry(.3, .07, 6, 14)), M(0xd8c8a8), 0, Y0 + .85, 0).rotation.x = Math.PI / 2;  // 毛領
-        mesh(g, geo('xbelt', () => new T.TorusGeometry(.27, .04, 5, 14)), M(0x3a2418), 0, Y0 + .2, 0).rotation.x = Math.PI / 2; }
-      // 肩、脖子、頭
-      const shL = V(.02, Y0 + .85, .3), shR = V(.02, Y0 + .85, -.3);
-      ball(g, shL, .13, coat, 7); ball(g, shR, .13, coat, 7);
-      limb(g, V(0, Y0 + .88, 0), V(.02, Y0 + 1.05, 0), .09, .09, skin, 6);
-      const head = ball(g, V(.03, Y0 + 1.25, 0), .2, skin, 12); head.scale.set(.95, 1.05, .9);
-      for (const s of [-1, 1]) ball(g, V(.2, Y0 + 1.28, s * .08), .028, M(0x111111), 5);   // 眼睛
-      ball(g, V(.22, Y0 + 1.2, 0), .035, skin, 5);                                           // 鼻
-      mesh(g, geo('brow', () => new T.BoxGeometry(.04, .025, .22)), M(0x2a1a10), .19, Y0 + 1.34, 0);
-      if (kind === 'guide' || (side === 'xn' && pose === 1)) ball(g, V(.17, Y0 + 1.1, 0), .09, M(0x2a1a10), 6).scale.set(.8, 1.1, 1); // 鬍子
-      // 頭盔／帽
-      if (side === 'han') {
-        if (kind === 'guide') { ball(g, V(.03, Y0 + 1.33, 0), .22, M(0x5a4030), 10).scale.set(1, .8, 1); mesh(g, geo('gfur', () => new T.TorusGeometry(.21, .07, 6, 14)), M(0x8a7050), .03, Y0 + 1.3, 0).rotation.x = Math.PI / 2; }
-        else { const hm = kind === 'armor' ? M(0x3e434c, { metalness: .6, roughness: .35 }) : M(0x6a4a2a);
-          mesh(g, geo('helm', () => new T.SphereGeometry(.23, 12, 8, 0, Math.PI * 2, 0, Math.PI * .55)), hm, .03, Y0 + 1.3, 0);
-          mesh(g, geo('helmb', () => new T.CylinderGeometry(.25, .25, .06, 12)), M(0x2a2420), .03, Y0 + 1.3, 0);
-          if (kind === 'armor') for (const s of [-1, 1]) mesh(g, geo('cheek', () => new T.BoxGeometry(.18, .26, .06)), hm, .05, Y0 + 1.15, s * .2);  // 護頰
-          const pl = limb(g, V(-.02, Y0 + 1.52, 0), V(-.2, Y0 + 1.95, 0), .03, .07, redM, 6); ball(g, V(-.22, Y0 + 1.98, 0), .09, redM, 6);     // 紅纓
-        }
-      } else {
-        mesh(g, geo('xhat', () => new T.ConeGeometry(.24, .5, 10)), M(0x4a3426), .02, Y0 + 1.62, 0);
-        mesh(g, geo('xhat2', () => new T.TorusGeometry(.22, .09, 6, 14)), M(0xd8c8a8), .02, Y0 + 1.4, 0).rotation.x = Math.PI / 2;
-        limb(g, V(-.1, Y0 + 1.2, .18), V(-.22, Y0 + .75, .3), .035, .03, M(0x1a1210), 4); limb(g, V(-.1, Y0 + 1.2, -.18), V(-.22, Y0 + .75, -.3), .035, .03, M(0x1a1210), 4);  // 辮子
-      }
-      // 手臂與兵器（依兵種擺姿勢）
-      const arm = (sh, elb, hand, m) => { limb(g, sh, elb, .09, .08, m); ball(g, elb, .08, m, 6); limb(g, elb, hand, .08, .07, m); ball(g, hand, .085, skin, 7); };
-      const sleeve = kind === 'armor' ? M(0x4a3a30) : coat;
-      if (kind === 'ride' || kind === 'bow') {
-        // 左手持弓向前伸直，右手拉弦到頰邊
-        const hl = V(.95, Y0 + .95, .05), hr = V(.05, Y0 + 1.15, -.1);
-        arm(shL, V(.5, Y0 + .9, .3), hl, sleeve); arm(shR, V(-.25, Y0 + 1.0, -.45), hr, sleeve);
-        const bow = mesh(g, geo('bow', () => new T.TorusGeometry(.72, .035, 6, 18, Math.PI * 1.05)), wood, hl.x, hl.y, hl.z); bow.rotation.y = Math.PI / 2; bow.rotation.z = Math.PI / 2 - .08;
-        limb(g, V(hl.x - .02, hl.y + .7, hl.z), hr, .012, .012, M(0xe8e0c8), 3); limb(g, V(hl.x - .02, hl.y - .7, hl.z), hr, .012, .012, M(0xe8e0c8), 3);
-        limb(g, hr, V(hl.x + .45, hl.y, hl.z), .02, .02, wood, 4); mesh(g, geo('arwt', () => new T.ConeGeometry(.045, .18, 5)), steel, hl.x + .5, hl.y, hl.z).rotation.z = -Math.PI / 2;
-        const qv = mesh(g, geo('qv', () => new T.CylinderGeometry(.13, .11, .85, 8)), M(0x7a5a3a), -.35, Y0 + .35, -.45); qv.rotation.x = .35; qv.rotation.z = .5;
-        for (let i = 0; i < 4; i++) limb(g, V(-.5 + i * .06, Y0 + .7, -.6 - i * .04), V(-.62 + i * .06, Y0 + 1.05, -.66 - i * .04), .018, .018, M(0xe8e0c8), 3);
-        if (kind === 'bow') { const sab = mesh(g, geo('sab', () => new T.BoxGeometry(.06, .95, .13)), steel, -.22, Y0 + .1, .42); sab.rotation.x = .35; sab.rotation.z = .25; mesh(g, geo('sabh', () => new T.CylinderGeometry(.04, .04, .22, 6)), wood, -.1, Y0 + .6, .35).rotation.z = .25; }
-      } else if (kind === 'blade' || kind === 'armor') {
-        // 右手持戟，戟桿斜向前上；左手持韁（鐵甲）或持盾（刀戟）
-        const hr = V(.55, Y0 + .55, -.42), hl = V(.5, Y0 + .7, .4);
-        arm(shR, V(.15, Y0 + .45, -.5), hr, sleeve); arm(shL, V(.25, Y0 + .55, .55), hl, sleeve);
-        const base = V(hr.x - .9, hr.y - .9, hr.z), tipd = V(hr.x + 1.6, hr.y + 2.6, hr.z);
-        limb(g, base, tipd, .04, .035, wood, 6);
-        const d = tipd.clone().sub(base).normalize(), tip = tipd.clone().add(d.clone().multiplyScalar(.35));
-        const sp = mesh(g, geo('jit', () => new T.ConeGeometry(.07, .7, 6)), steel, 0, 0, 0); sp.position.copy(tip); sp.quaternion.setFromUnitVectors(V(0, 1, 0), d);
-        const br = mesh(g, geo('jib', () => new T.BoxGeometry(.5, .14, .04)), steel, 0, 0, 0); br.position.copy(tipd).sub(d.clone().multiplyScalar(.3)).add(V(.22, 0, 0)); br.quaternion.setFromUnitVectors(V(0, 1, 0), d);
-        ball(g, tipd.clone().sub(d.clone().multiplyScalar(.45)), .12, redM, 6);
-        if (kind === 'blade') { const sh = mesh(g, geo('shd', () => new T.BoxGeometry(.1, .95, .62)), M(pal.shield || 0x8a2a22), hl.x + .08, hl.y, hl.z + .12); sh.rotation.y = .25; ball(g, V(hl.x + .15, hl.y, hl.z + .14), .09, gold, 6); }
-        else limb(g, hl, V(1.1, Y0 + .3, .25), .02, .02, M(0x1e1612), 4);
-        const dao = mesh(g, geo('dao', () => new T.BoxGeometry(.07, 1.05, .15)), steel, -.3, Y0 + .05, .35); dao.rotation.x = .3; dao.rotation.z = .15;
-        mesh(g, geo('daor', () => new T.TorusGeometry(.08, .022, 5, 10)), gold, -.2, Y0 + .62, .2);
-      } else {
-        // 嚮導：右手向前指路，左手持韁
-        const hr = V(.95, Y0 + 1.1, -.25), hl = V(.55, Y0 + .6, .3);
-        arm(shR, V(.45, Y0 + 1.0, -.4), hr, sleeve); arm(shL, V(.25, Y0 + .5, .5), hl, sleeve);
-        limb(g, hr, V(1.2, Y0 + 1.15, -.25), .03, .025, skin, 5);
-        limb(g, hl, V(1.1, Y0 + .3, .2), .02, .02, M(0x1e1612), 4);
-        mesh(g, geo('gbag', () => new T.SphereGeometry(.2, 8, 6)), M(0x8a7050), -.25, Y0 + .15, .4).scale.set(1, 1.3, .7);
-      }
-      // 披風（漢軍紅／鐵甲深色；匈奴皮袍下襬）
-      const cape = mesh(g, geo('cape', () => new T.CylinderGeometry(.22, .55, 1.05, 10, 1, true, Math.PI * .5, Math.PI)), M(side === 'han' ? (kind === 'armor' ? 0x3a2a2a : 0x9a2a22) : 0x5a4636, { side: T.DoubleSide }), -.18, Y0 + .35, 0); cape.rotation.z = .3; cape.rotation.y = Math.PI / 2;
-      return g;
-    }
-    // 騎兵＝馬＋人。回傳烘焙後的 group（每種材質一個網格）
+    const HAN = { tunic: 0x7f3426, arm: 0x6e2a20, legs: 0x2c2420, chest: 0x9a3a2c, helm: 'cone', helmC: 0x3a2a24 };
+    const LOOK = {
+      han: {
+        ride: s => ({ ...HAN, horse: [0x6a4a30, 0x8a6a48][s], weapon: 'bow', crest: RED }),                          // 輕裝弓騎
+        blade: s => ({ ...HAN, horse: [0x5a3a28, 0x3a2a20][s], weapon: 'lanceUp', shield: 0x8a2a22, crest: RED }),     // 長戟突騎
+        armor: s => ({ ...HAN, horse: 0x2a2420, barding: 0x5a5f62, bardTrim: 0x2e3236, chest: 0x6a7074, helmC: 0x4a5054, weapon: 'lance', crest: RED }), // 人馬披甲
+        cart: s => ({ ...HAN, horse: [0x6a4a30, 0x8a6a48][s], weapon: 'lanceUp', crest: RED }),
+      },
+      xn: {
+        bow: s => ({ horse: [0x9a7048, 0x6a4a30][s], tunic: 0x8a6a3a, arm: 0x7a5a30, legs: 0x4a3a28, helm: 'fur', helmC: 0x5a4028, weapon: 'bow', pad: 0x2a4a8a }),
+        chief: s => ({ horse: 0xe8e0d0, tunic: 0x6a3a2a, arm: 0x5a3020, legs: 0x3a2a20, chest: 0x8a6a3a, helm: 'fur', helmC: 0x3a2a24, weapon: 'lanceUp', pad: 0x2a4a8a, skin: 0xcfa070 }), // 首領：白馬
+      },
+    };
+    // 騎兵＝馬＋人（方塊風）。朝 +X。回傳烘焙後的 group（每種材質一個網格；馬腿保留成可動的小組）
     function cavalry(side, kind, seed = 0) {
-      const g = new T.Group();
-      const hcol = side === 'han' ? (kind === 'armor' ? 0x2a211c : kind === 'guide' ? 0x8a7050 : pal.horseHan) : pal.horseXn;
-      const h = horse(hcol, { mane: 0x1e1612, padCol: side === 'han' ? 0x8a2a22 : 0x2a4a8a }); g.add(h);
-      if (kind === 'armor') { // 馬鎧：當胸、身甲、面簾
-        const am = M(0x3e434c, { metalness: .5, roughness: .45 });
-        const bard = mesh(g, lathe('bard', [[.5, -1.3], [.74, -.9], [.76, -.2], [.72, .6], [.6, 1.2], [.3, 1.5]], 14, 'x'), am, 0, 1.55, 0); bard.scale.set(1, 1, .86);
-        const champ = ball(g, V(1.5, 1.4, 0), .58, am, 10); champ.scale.set(.9, 1.1, .8);
-        const neckg = limb(g, V(1.3, 1.9, 0), V(2.0, 2.9, 0), .44, .32, am, 10);
-        for (let i = 0; i < 4; i++) mesh(g, geo('bardrow', () => new T.TorusGeometry(.74, .03, 4, 16)), M(0x2b2f36), -.8 + i * .5, 1.55, 0).rotation.y = Math.PI / 2;
-        const chanfron = mesh(g, geo('chan', () => new T.BoxGeometry(.3, .9, .38)), am, 2.45, 2.65, 0); chanfron.rotation.z = -.95;
-      }
-      g.add(rider(side, kind, seed % 2));
-      const out = bake(g); out.userData.kind = kind; out.userData.side = side;
+      const mk = (LOOK[side] || LOOK.xn)[kind] || (side === 'han' ? LOOK.han.blade : LOOK.xn.bow);
+      const pp = riderParts(mk(seed % 2)); const w = new T.Group(); const g = fromParts(pp.horse.concat(pp.man)); g.rotation.y = Math.PI / 2; w.add(g);
+      const out = bake(w); out.userData.kind = kind; out.userData.side = side;
       return out;
     }
     // ---------- 武剛車 ----------

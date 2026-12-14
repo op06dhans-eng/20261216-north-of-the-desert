@@ -98,12 +98,17 @@
     for (let y = 0; y < D; y++) for (let x = 0; x < W; x++) { const k = F.kind(x, y); if (k === 'river') continue; const [px, pz] = F.toXZ(x, y), py = H(px, pz) + .1;
       const disc = new T.Mesh(new T.CircleGeometry(4.6, 40), new T.MeshBasicMaterial({ color: 0x66ff99, transparent: true, opacity: 0, side: T.DoubleSide, fog: false, depthWrite: false })); disc.rotation.x = -Math.PI / 2; disc.position.set(px, py + .05, pz); disc.renderOrder = 3; scene.add(disc);
       const ring = new T.Mesh(new T.RingGeometry(4.4, 4.9, 40), new T.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0, side: T.DoubleSide, fog: false, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.set(px, py, pz); ring.renderOrder = 2; scene.add(ring);
-      const pick = new T.Mesh(new T.BoxGeometry(CELL, 8, CELL), new T.MeshBasicMaterial({ visible: false })); pick.position.set(px, py + 3, pz); pick.userData.cell = [x, y]; scene.add(pick); picks.push(pick);
+      const pick = new T.Mesh(new T.BoxGeometry(CELL, .6, CELL), new T.MeshBasicMaterial({ visible: false })); pick.position.set(px, py, pz); pick.userData.cell = [x, y]; scene.add(pick); picks.push(pick);
       const fog = new T.Group(); fog.visible = false; scene.add(fog);
       for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, r = i ? 3 : 0; const s = add(fog, new T.SphereGeometry(i ? 2.6 : 3.4, 10, 8), new T.MeshLambertMaterial({ color: 0xc8ccd4, transparent: true, opacity: .5, depthWrite: false }), px + Math.cos(a) * r, py + 2 + hash(i, 2), pz + Math.sin(a) * r * .8, false); s.scale.y = .5; }
       const q = tag('？', ['rgba(30,40,70,.75)', '#e8eeff'], .9, true); q.position.set(px, py + 6, pz); q.visible = false; tagScene.add(q);
       let lb = null; if (k === 'hill' || k === 'dune' || k === 'ford' || k === 'camp') { lb = tag({ hill: '小丘', dune: '沙丘', ford: '渡口', camp: '營地' }[k], ['rgba(14,18,28,.55)', '#ffe2a8'], .55); lb.position.set(px + 4, py + .8, pz + 4); tagScene.add(lb); }
       cellObj[x + ',' + y] = { disc, ring, fog, q, px, pz, py, lb }; }
+    // ---- 棋盤邊緣的格名（甲～庚、1～9），讓「前進到(丁5)」在地圖上找得到
+    const CN = x => '甲乙丙丁戊己庚'[x];
+    root.CSCellName = (x, y) => CN(x) + (y + 1);
+    for (let x = 0; x < W; x++) for (const yy of [-1, D]) { const [px, pz] = F.toXZ(x, yy); const t = tag(CN(x), ['rgba(40,32,20,.72)', '#ffe9b8'], .62); t.position.set(px, H(px, pz) + 1.5, pz); tagScene.add(t); }
+    for (let y = 0; y < D; y++) for (const xx of [-1, W]) { const [px, pz] = F.toXZ(xx, y); const t = tag(String(y + 1), ['rgba(40,32,20,.72)', '#ffe9b8'], .62); t.position.set(px, H(px, pz) + 1.5, pz); tagScene.add(t); }
     // ---- 部隊：一支「軍」= 一個格點上的一群模型
     const cache = {}; const model = (side, t, i) => { const key = side + t + (i % 2); if (!cache[key]) cache[key] = t === 'cart' ? MD.wuGangCart() : t === 'herd' ? MD.herd(i) : MD.cavalry(side, t, i); return cache[key].clone(); };
     const unitLayer = new T.Group(); scene.add(unitLayer); const unitTags = [];
@@ -111,7 +116,7 @@
     function drawArmy(par, a, px, pz) {
       const side = a.side, face = a.face ? Math.atan2(-a.face[1], a.face[0]) : (side === 'han' ? Math.PI / 2 : -Math.PI / 2), fx = Math.cos(face), fz = -Math.sin(face), lx = -fz, lz = fx;
       const put = (m, f, l, rot, sc = 1) => { const x = px + fx * f + lx * l, z = pz + fz * f + lz * l; m.position.set(x, H(x, z), z); m.rotation.y = face + (rot || 0); m.scale.setScalar(sc); par.add(m); return m; };
-      const hp = Math.max(1, a.hp || 3);
+      const hp = Math.max(1, Math.ceil(a.hp || 3));
       // 朝向標記：部隊正面前方一個扁三角，讓人看得出哪邊是正面、哪邊是側背
       if (a.kind !== 'camp' && !a.ring && a.face) { const w = new T.Mesh(new T.ConeGeometry(1.6, 3.2, 3), new T.MeshBasicMaterial({ color: side === 'han' ? 0xff6a50 : 0x5aa8ff, transparent: true, opacity: .75, fog: false, depthWrite: false })); const x = px + fx * 5.2, z = pz + fz * 5.2; w.position.set(x, H(x, z) + .25, z); w.rotation.x = Math.PI / 2; w.rotation.z = -face - Math.PI / 2; w.scale.set(1, 1, .25); w.renderOrder = 2; par.add(w); }
       if (a.kind === 'camp') { put(model('han', 'cart', 0), 0, -3, Math.PI, .8); put(model('han', 'cart', 1), -1, 2.5, Math.PI, .8); put(model(side, 'herd', 1), -3, 0, 0, .75); return; }
@@ -120,21 +125,26 @@
         else { for (let i = 0; i < 3; i++) put(model('han', 'cart', i), -2.5 + (i === 1 ? 2.5 : 0), (i - 1) * 4.2, 0, .8); for (let i = 0; i < hp; i++) put(model('han', 'ride', i), 3.2, (i - (hp - 1) / 2) * 2.6, 0, .9); }
         return;
       }
-      const t = side === 'han' ? (a.t || 'blade') : 'bow', n = hp + 1, cols = Math.min(n, 3);
+      const t = side === 'han' ? (a.t || 'blade') : (a.id === 'xS' ? 'chief' : 'bow'), n = hp + 1, cols = Math.min(n, 3);
       for (let i = 0; i < n; i++) { const r = Math.floor(i / cols), c = i % cols, nn = Math.min(cols, n - r * cols); put(model(side, t, i), -r * 4.6 + 1.5, (c - (nn - 1) / 2) * 2.7, side === 'xn' ? (hash(i, 7) - .5) * .3 : 0, .92); }
     }
     let lastState = null;
     const SIDE_COL = { han: ['rgba(190,40,32,.94)', '#fff'], xn: ['rgba(40,90,180,.94)', '#fff'] };
+    const hpTxt = (hp, mx) => { let t = ''; for (let i = 0; i < mx; i++) t += hp >= i + 1 ? '●' : hp >= i + .5 ? '◐' : '○'; return t; };
+    let targetTags = [];
     function setUnits(stt) {
       lastState = stt;
       unitLayer.clear(); for (const t of unitTags) tagScene.remove(t); unitTags.length = 0;
-      for (const a of stt.armies || []) { const o = cellObj[a.x + ',' + a.y]; if (!o) continue; drawArmy(unitLayer, a, o.px, o.pz);
-        const txt = (stt.names ? stt.names[a.side] : a.side === 'han' ? '南' : '北') + '・' + a.name + (a.hp != null ? '  ' + '●'.repeat(a.hp) + '○'.repeat(Math.max(0, (a.maxHp || 3) - a.hp)) : '') + (a.ring ? '\n車環' : '') + (a.note ? '\n' + a.note : '');
-        const tg = tag(txt, SIDE_COL[a.side], .78); tg.position.set(o.px, o.py + 9.5 + (a.x % 2) * 2.8, o.pz); tagScene.add(tg); unitTags.push(tg); }
+      for (const a of stt.armies || []) { const o = cellObj[a.x + ',' + a.y]; if (!o) continue; const grp = new T.Group(); grp.userData.cell = [a.x, a.y]; unitLayer.add(grp); drawArmy(grp, a, o.px, o.pz);
+        const txt = (stt.names ? stt.names[a.side] : a.side === 'han' ? '南' : '北') + '・' + a.name + (a.hp != null ? '  ' + hpTxt(a.hp, a.maxHp || 3) : '') + (a.note ? '\n' + a.note : '');
+        const tg = tag(txt, SIDE_COL[a.side], .78); tg.position.set(o.px, o.py + 9.5 + (a.x % 2) * 2.8, o.pz); tg.userData.cell = [a.x, a.y]; tagScene.add(tg); unitTags.push(tg); }
       const see = stt.see ? new Set(stt.see.map(c => c.join ? c.join(',') : c)) : null;
       for (const k in cellObj) { const o = cellObj[k], dark = see && !see.has(k); o.fog.visible = !!dark; o.q.visible = !!dark; if (o.lb) o.lb.visible = !dark; }
-      const tg = new Set((stt.targets || []).map(c => c.join(','))), mine = new Set((stt.mineAt || []).map(c => c.join(','))), sel = stt.sel ? stt.sel.join(',') : null;
-      for (const k in cellObj) { const o = cellObj[k]; o.ring.material.opacity = k === sel ? .95 : mine.has(k) ? .5 : 0; o.ring.material.color.set(k === sel ? 0x7dff9a : 0xffd27a); o.disc.material.opacity = tg.has(k) ? .35 : 0; }
+      const tg = new Set((stt.targets || []).map(c => c.join(','))), mine = new Set((stt.mineAt || []).map(c => c.join(','))), foes = new Set((stt.foes || []).map(c => c.join(','))), sel = stt.sel ? stt.sel.join(',') : null;
+      for (const k in cellObj) { const o = cellObj[k]; o.ring.material.opacity = k === sel ? 1 : foes.has(k) ? .95 : mine.has(k) ? .55 : 0; o.ring.material.color.set(k === sel ? 0x7dff9a : foes.has(k) ? 0xff5040 : 0xffd27a); o.disc.material.opacity = tg.has(k) ? .5 : 0; o.disc.material.color.set(0x66ff99); }
+      // 可到的格子標上格名（和命令文字一致）
+      for (const t of targetTags) tagScene.remove(t); targetTags = [];
+      for (const c of stt.targets || []) { const o = cellObj[c.join(',')]; if (!o) continue; const t = tag(CN(c[0]) + (c[1] + 1), ['rgba(20,90,50,.9)', '#eaffee'], .6); t.position.set(o.px, o.py + 3.2, o.pz); tagScene.add(t); targetTags.push(t); }
       drawArrows(stt.arrows || []); refit();
     }
     // ---- 箭頭：path=[[x,y],...]
@@ -153,9 +163,19 @@
     }
     // ---- 點選
     const ray = new T.Raycaster(), mv = new T.Vector2(); let down = null;
-    cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-    cv.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return; down = null; const r = cv.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv, cam);
-      const hit = ray.intersectObjects(picks)[0]; if (hit && opt.onTap) opt.onTap(hit.object.userData.cell); });
+    const cellOf = obj => { let o = obj; while (o) { if (o.userData && o.userData.cell) return o.userData.cell; o = o.parent; } return null; };
+    cv.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY, performance.now()]; });
+    cv.addEventListener('pointerup', e => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 14 || performance.now() - down[2] > 900) { down = null; return; } down = null;
+      const r = cv.getBoundingClientRect(); mv.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); ray.setFromCamera(mv, cam);
+      // 先看有沒有點到部隊或名牌（人馬比格子高，斜看時會蓋到後面的格子），再看格子
+      let cell = null;
+      const hu = ray.intersectObjects(unitLayer.children, true)[0]; if (hu) cell = cellOf(hu.object);
+      if (!cell) { const ht = ray.intersectObjects(tagScene.children.filter(t => t.userData.cell && t.visible))[0]; if (ht) cell = cellOf(ht.object); }
+      if (!cell) { const hp = ray.intersectObjects(picks)[0]; if (hp) cell = hp.object.userData.cell; }
+      if (!cell) { // 點在格子之間或邊上：取地面交點最近的格子
+        const hg = ray.intersectObject(ground)[0]; if (hg) { let best = null, bd = 1e9; for (const k in cellObj) { const o = cellObj[k]; const d = Math.hypot(o.px - hg.point.x, o.pz - hg.point.z); if (d < bd) { bd = d; best = k; } } if (best && bd < CELL * .9) cell = best.split(',').map(Number); } }
+      if (cell && opt.onTap) opt.onTap(cell); });
     // ---- 相機
     function resize() { const w = box.clientWidth || 300, h = box.clientHeight || 200; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); tagK = Math.min(1.6, Math.max(1, 1.15 / (w / h))) * (w < 700 ? 1.12 : 1); refit(); }
     let flipped = false, tween = null;
@@ -181,6 +201,8 @@
     (function loop() { if (stop) return; requestAnimationFrame(loop); if (!paused) frame(now()); })();
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); if (opt.onLost) opt.onLost(); });
     // ---- 行軍動畫：moves=[{army, path:[[x,y],...]}]
+    // 行軍時馬腿前後擺（和訓練裡主將坐騎同一套：四條腿各差一個相位）
+    const gallop = (obj, ph, amp) => obj.traverse(o => { if (o.userData && o.userData.leg) o.rotation.x = Math.sin(ph + o.userData.leg.off) * amp; });
     async function playMoves(moves, ms = 900, ctlr = {}) {
       const L = new T.Group(); scene.add(L); const toks = [];
       for (const m of moves) { if (!m.path || m.path.length < 2) continue; const g = new T.Group(); drawArmy(g, m.army, 0, 0); for (const c of g.children) { c.userData.bx = c.position.x; c.userData.bz = c.position.z; } L.add(g); toks.push({ g, pts: curvePts(m.path, 0), m }); }
@@ -188,7 +210,7 @@
       const maxSteps = Math.max(...toks.map(t => t.m.path.length - 1)), start = now(), dur = ms * maxSteps;
       await new Promise(res => { anim.push(function f() { const k = Math.min(1, (now() - start) / dur);
         for (const t of toks) { const steps = t.m.path.length - 1, kk = Math.min(1, k * maxSteps / steps); const i = Math.min(t.pts.length - 1, Math.floor(kk * (t.pts.length - 1))), p = t.pts[i], q = t.pts[Math.min(t.pts.length - 1, i + 1)]; const ang = p.equals(q) ? (t.m.army.side === 'han' ? Math.PI / 2 : -Math.PI / 2) : Math.atan2(-(q.z - p.z), q.x - p.x);
-          t.g.children.forEach(c => { const bx = c.userData.bx, bz = c.userData.bz; const x = p.x + Math.cos(ang) * bx + Math.sin(ang) * bz, z = p.z - Math.sin(ang) * bx + Math.cos(ang) * bz; c.position.set(x, H(x, z) + Math.abs(Math.sin(now() / 110 + bx * 3)) * .18, z); c.rotation.y = ang; }); }
+          t.g.children.forEach(c => { const bx = c.userData.bx, bz = c.userData.bz; const x = p.x + Math.cos(ang) * bx + Math.sin(ang) * bz, z = p.z - Math.sin(ang) * bx + Math.cos(ang) * bz; const ph = now() / 95 + bx * 3 + bz; c.position.set(x, H(x, z) + Math.abs(Math.sin(ph)) * .14, z); c.rotation.y = ang; gallop(c, ph, .65); }); }
         if (k >= 1 || ctlr.skip) { anim.splice(anim.indexOf(f), 1); res(); } }); });
       scene.remove(L);
     }
@@ -203,7 +225,7 @@
     }
     const thumbs = {};
     function thumb(side, t, size = 160) {
-      const key = side + t; if (thumbs[key]) return thumbs[key];
+      const key = side + t + size; if (thumbs[key]) return thumbs[key];
       const sc = new T.Scene(); sc.add(new T.HemisphereLight(0xffffff, 0x807060, .9)); const dl = new T.DirectionalLight(0xffffff, .9); dl.position.set(-2, 4, 3); sc.add(dl);
       const m = model(side, t, 0); sc.add(m); const bb = new T.Box3().setFromObject(m), c = bb.getCenter(new T.Vector3()), r = bb.getSize(new T.Vector3()).length() / 2;
       const pc = new T.PerspectiveCamera(30, 1, .1, 200); const d = r / Math.tan(15 * Math.PI / 180) * 1.05; pc.position.set(c.x + d * .62, c.y + d * .42, c.z + d * .66); pc.lookAt(c);

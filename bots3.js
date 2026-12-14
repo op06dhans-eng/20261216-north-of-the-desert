@@ -21,9 +21,7 @@
       if (md(a, { x: c[0], y: c[1] }) > R.P.speed[a.kind]) continue;
       let p = R.effStr(a);
       if (a.side === 'han' && a.kind === 'cav') p *= R.P.hanMelee;
-      let frontal = true;
-      if (!t.ring) { const rd = R.relDir(t, c); if (rd !== 'front') { frontal = false; if (!R.covered(v, t, c)) p *= rd === 'rear' ? R.P.rear : R.P.side; } }
-      if (a.side === 'xn' && frontal) p *= R.P.xnFront;
+      if (!t.ring) { const rd = R.relDir(t, c); if (rd !== 'front' && !R.covered(v, t, c)) p *= rd === 'rear' ? R.P.rear : R.P.side; }
       let d = R.effStr(t) * (t.ring ? R.P.ring : 1) * (F.kind(t.x, t.y) === 'hill' ? R.P.hill : 1);
       best = Math.max(best, p / d);
     }
@@ -36,8 +34,7 @@
       if (!cands.length) continue;
       let sum = 0; const use = [];
       for (const c of cands) { sum += c.r; use.push(c); if (sum >= need && (use.length >= 2 || c.r >= need)) break; }
-      const wrapBonus = use.length >= 2 && !t.ring ? R.P.wrap : 1;
-      if (sum * wrapBonus >= need) for (const c of use) out[c.a.id] = { k: 'atk', tg: t.id };
+      if (sum >= need) for (const c of use) out[c.a.id] = { k: 'atk', tg: t.id };
     }
   }
   const goto = (v, a, x, y) => { [x, y] = clampCell(x, y); if (x === a.x && y === a.y) return { k: 'hold' }; if (!F.passable(x, y)) { for (const [dx, dy] of R.DIRS) if (F.passable(x + dx, y + dy)) return { k: 'adv', to: [x + dx, y + dy] }; return { k: 'hold' }; } return { k: 'adv', to: [x, y] }; };
@@ -53,7 +50,7 @@
       const cav = mine(v, 'han').filter(a => a.kind === 'cav');
       // 單于露面就合攻；靠近警戒位置的敵軍就打
       // 貼到中軍旁邊的敵軍先打（以一侵以二收）
-      assign(v, 'han', cav, foes.filter(f => md(f, M) <= 2), 1.0, out);
+      assign(v, 'han', cav, foes.filter(f => md(f, M) <= 2), 1.05, out);
       const xs = foes.find(f => f.id === 'xS');
       if (xs) assign(v, 'han', cav, [xs], 1.1, out);
       assign(v, 'han', cav, foes, 1.3, out);
@@ -66,7 +63,7 @@
       const out = {}, A = v.armies, foes = vis(v, 'han'), cav = mine(v, 'han').filter(a => a.kind === 'cav');
       if (A.hM.alive) out.hM = rnd() < .5 || A.hM.y <= 5 ? { k: 'ring' } : goto(v, A.hM, 3, A.hM.y - 1);
       const xs = foes.find(f => f.id === 'xS');
-      assign(v, 'han', cav, xs ? [xs] : foes, 1.0, out);
+      assign(v, 'han', cav, xs ? [xs] : foes, 1.05, out);
       const tg = xs || (v.seen.han.xS ? v.seen.han.xS : { x: 3, y: 2 });
       for (const a of cav) if (!out[a.id]) out[a.id] = goto(v, a, tg.x + (a.id === 'hL' ? -1 : a.id === 'hR' ? 1 : 0), tg.y + 1 + (a.id === 'hB' ? 1 : 0));
       return out;
@@ -108,7 +105,7 @@
     '直撲中軍': (v, rnd) => {
       const out = {}, A = v.armies, foes = vis(v, 'xn'), cav = mine(v, 'xn');
       const M = foes.find(f => f.id === 'hM');
-      if (M) assign(v, 'xn', cav, [M], 1.0, out);
+      if (M) assign(v, 'xn', cav, [M], 1.05, out);
       assign(v, 'xn', cav.filter(a => !out[a.id]), foes, 1.3, out);
       const tg = M || (v.seen.xn.hM ? v.seen.xn.hM : { x: 3, y: 7 });
       const off = { xS: [0, -1], xL: [1, 0], xR: [-1, 0], xY: [0, 1] };

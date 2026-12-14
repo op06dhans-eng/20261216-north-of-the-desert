@@ -3,23 +3,23 @@
 (function (root) {
   'use strict';
   const F = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.CSField;
-  const VERSION = 3;
+  const VERSION = 4;
   const P = {
     rounds: 8,
     hp: 3,
     speed: { cav: 2, cart: 1, camp: 0 },
-    side: 1.3,        // 從側面攻擊、側面沒有友軍掩護
-    rear: 1.5,        // 從後方攻擊、後方沒有友軍掩護
-    wrap: 1.5,        // 兩個方向以上同時攻擊（合圍）
-    ring: 2.0,        // 結成車環的中軍防守；不吃側後、合圍加成
-    hill: 1.2,        // 在小丘上防守
+    side: 1.5,        // 從側面攻擊、側面沒有友軍掩護（和夾水對陣相同）
+    rear: 2,          // 從後方攻擊、後方沒有友軍掩護
+    ring: 2.0,        // 結成車營的中軍防守 ×2；車營沒有側面、後方之分
+    hill: 1.5,        // 在小丘上防守
     scatK: 0.8,       // 散開尚未收攏（上一回合散開北撤）時的戰力
-    hanMelee: 1.2,    // 南軍騎兵主動攻擊（短兵合戰）
-    xnFront: 0.85,    // 北軍弓騎單獨從正面攻擊（弓弱、不善正面衝擊）；側後或合圍不受此限
+    hanMelee: 1.2,    // 南軍騎兵主動攻擊（短兵近戰）
     hpK: 0.5,         // 戰力 = 基本 ×(hpK + (1-hpK)×hp/滿)：三格 1.0、兩格 .83、一格 .67
     sight: 2, hillSight: 3,
-    // 攻守比門檻（攻方合計 / 守方）
-    big: 1.5, win: 1.1, even: 0.9, bad: 0.67,
+    // 戰果門檻（攻方合計 ÷ 守方），和夾水對陣相同
+    destroyR: 2,      // 側面或後方打、達 2 倍：擊潰
+    halfR: 1.5,       // 守方折半、退一格
+    repulseR: 2 / 3,  // 不到這個數：攻方折半、敗退
   };
   const ARMIES = [
     { id: 'hF', side: 'han', name: '前軍', kind: 'cav', t: 'ride', str: 1.0, x: 3, y: 6 },
@@ -230,48 +230,46 @@
     for (const k of attacks) { if (k.def === 'xC') continue; (byDef[k.def] ||= []).push(k); }
     const dmg = {}, retreat = {}; // id -> hp 損失、退幾格與方向來源
     const addDmg = (id, n) => { dmg[id] = (dmg[id] || 0) + n; };
+    const half = hp => Math.ceil(hp) / 2; // 折半：三格→1.5、兩格→1、一格→0.5
     for (const defId in byDef) {
       const d = A[defId], ks = byDef[defId];
       const meet = ks.some(k => k.meet);
-      let atkSum = 0; const parts = [], dirs = new Set();
+      let atkSum = 0, decisive = false; const parts = [];
       for (const k of ks) {
         const a = A[k.atk]; let p = effStr(a); const f = [];
-        if (a.side === 'han' && a.kind === 'cav' && !k.meet) { p *= P.hanMelee; f.push('短兵近戰×' + P.hanMelee); }
-        let frontal = true;
+        if (a.side === 'han' && a.kind === 'cav' && !k.meet) { p *= P.hanMelee; f.push('短兵×' + P.hanMelee); }
         if (!k.meet && !d.ring) {
           const rd = relDir(d, [a.x, a.y]);
           if (rd !== 'front') {
-            frontal = false;
-            if (covered(g, d, [a.x, a.y])) f.push(rd === 'rear' ? '後方有警戒，無加成' : '側翼有警戒，無加成');
-            else { const m = rd === 'rear' ? P.rear : P.side; p *= m; f.push((rd === 'rear' ? '從後方攻擊×' : '從側面攻擊×') + m); }
+            if (covered(g, d, [a.x, a.y])) f.push(rd === 'rear' ? '後方有友軍掩護，不加成' : '側翼有友軍掩護，不加成');
+            else { const m = rd === 'rear' ? P.rear : P.side; p *= m; decisive = true; f.push((rd === 'rear' ? '後方×' : '側面×') + m); }
           }
-          dirs.add(rd === 'front' ? 'f' : rd === 'rear' ? 'r' : (a.x - d.x) + ',' + (a.y - d.y));
         }
-        if (a.side === 'xn' && !k.meet && frontal && ks.length === 1) { p *= P.xnFront; f.push('弓騎單獨正面衝擊×' + P.xnFront); }
-        if (a.scat) f.push('散開未收攏×' + P.scatK);
+        if (a.scat) f.push('散開中×' + P.scatK);
         atkSum += p; parts.push({ id: a.id, p: +p.toFixed(2), f });
       }
-      let wrap = false;
-      if (!d.ring && !meet && dirs.size >= 2) { atkSum *= P.wrap; wrap = true; }
+      const main = parts.slice().sort((x, y) => y.p - x.p)[0].id; // 主攻（最強的一軍）承擔攻方折損、進佔
       let dp = effStr(d); const df = [];
-      if (d.ring) { dp *= P.ring; df.push('車環×' + P.ring); }
+      if (d.ring) { dp *= P.ring; df.push('車營×' + P.ring); }
       if (F.kind(d.x, d.y) === 'hill' && !meet) { dp *= P.hill; df.push('小丘×' + P.hill); }
-      if (d.scat) df.push('散開未收攏×' + P.scatK);
+      if (d.scat) df.push('散開中×' + P.scatK);
       const r = Math.round(atkSum / Math.max(dp, 1e-6) * 1e6) / 1e6;
       let res;
-      if (r >= P.big) { res = 'big'; addDmg(defId, 2); retreat[defId] = { n: 2, from: ks.map(k => k.atk) }; }
-      else if (r >= P.win) { res = 'win'; addDmg(defId, 1); retreat[defId] = { n: 1, from: ks.map(k => k.atk) }; }
-      else if (r > P.even) { res = 'even'; addDmg(defId, 1); for (const k of ks) addDmg(k.atk, 1); }
-      else if (r > P.bad) { res = 'lose'; for (const k of ks) { addDmg(k.atk, 1); retreat[k.atk] = { n: 1, from: [defId] }; } }
-      else { res = 'rout'; for (const k of ks) { addDmg(k.atk, 2); retreat[k.atk] = { n: 2, from: [defId] }; } }
-      log.battles.push({ def: defId, at: [d.x, d.y], atk: parts, atkSum: +atkSum.toFixed(2), wrap, def_p: +dp.toFixed(2), def_f: df, r: +r.toFixed(2), res, meet });
+      // 戰果（和夾水對陣相同）：正面只能打退；側面或後方打、而且攻守比達 2 倍，才能擊潰
+      if (decisive && r >= P.destroyR) { res = 'destroy'; addDmg(defId, d.hp); }
+      else if (r >= P.halfR) { res = 'half'; addDmg(defId, half(d.hp)); retreat[defId] = { n: 1, from: ks.map(k => k.atk) }; }
+      else if (r > 1 + 1e-9) { res = 'push'; addDmg(defId, 1); addDmg(main, .5); retreat[defId] = { n: 1, from: ks.map(k => k.atk) }; }
+      else if (Math.abs(r - 1) <= 1e-9) { res = 'even'; addDmg(defId, .5); addDmg(main, .5); }
+      else if (r >= P.repulseR) { res = 'repulse'; addDmg(main, 1); addDmg(defId, .5); }
+      else { res = 'rout'; for (const k of ks) { addDmg(k.atk, half(A[k.atk].hp)); retreat[k.atk] = { n: 1, from: [defId] }; } }
+      log.battles.push({ def: defId, at: [d.x, d.y], atk: parts, main, atkSum: +atkSum.toFixed(2), decisive, def_p: +dp.toFixed(2), def_f: df, r: +r.toFixed(2), res, meet });
     }
     // 套用折損
-    for (const id in dmg) { const a = A[id]; a.hp -= dmg[id]; if (a.hp <= 0) { a.hp = 0; a.alive = false; log.notes.push({ t: 'broken', id }); } }
-    // 退卻：北軍遇攻即散＝多退一格；退的方向先離開攻擊者、再往自家方向；無路可退再折損一格
+    for (const id in dmg) { const a = A[id]; a.hp = Math.round((a.hp - dmg[id]) * 2) / 2; if (a.hp <= 0) { a.hp = 0; a.alive = false; log.notes.push({ t: 'broken', id }); } }
+    // 退卻一格：先離開打它的那一軍、再往自家方向；無路可退再折損一格
     for (const id in retreat) {
       const a = A[id]; if (!a.alive) continue;
-      const n = retreat[id].n + (a.side === 'xn' ? 1 : 0);
+      const n = retreat[id].n;
       const from = retreat[id].from.map(i => log.before[i] ? A[i] : null).filter(Boolean);
       const path = [[a.x, a.y]];
       for (let s = 0; s < n; s++) {
@@ -285,12 +283,12 @@
       }
       if (path.length > 1) { if (a.ring) { a.ring = false; log.notes.push({ t: 'unring', id }); } log.moves.push({ id, path, k: 'retreat' }); }
     }
-    // 勝方（單獨攻擊、守方退走或被擊破、自己沒退）進佔空出來的那一格；車環不追
+    // 追擊：守方退走或被擊潰，主攻的一軍（自己沒退、不是車營、不是遭遇戰）進佔空出來的那一格
     for (const defId in byDef) {
-      const ks = byDef[defId]; const b = log.battles.find(x => x.def === defId);
-      if (!b || !(b.res === 'big' || b.res === 'win') || ks.length !== 1 || b.meet) continue;
-      const a = A[ks[0].atk]; const pos = b.at;
-      if (a.alive && !a.ring && !retreat[a.id] && !at(g, pos[0], pos[1])) { log.moves.push({ id: a.id, path: [[a.x, a.y], pos], k: 'chase' }); a.x = pos[0]; a.y = pos[1]; }
+      const b = log.battles.find(x => x.def === defId);
+      if (!b || !(b.res === 'destroy' || b.res === 'half' || b.res === 'push') || b.meet) continue;
+      const a = A[b.main]; const pos = b.at;
+      if (a && a.alive && !a.ring && !retreat[a.id] && !at(g, pos[0], pos[1])) { log.moves.push({ id: a.id, path: [[a.x, a.y], pos], k: 'chase' }); a.x = pos[0]; a.y = pos[1]; }
     }
     // 散開計數：本回合散開＝2，下回合結束歸 0
     for (const a of alive(g)) if (a.scat && !untouch[a.id]) a.scat = Math.max(0, a.scat - 1);

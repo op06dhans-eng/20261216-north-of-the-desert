@@ -1,8 +1,8 @@
 // 對電腦整局測試：file:// 開 index.html?solo=han|xn，略過教學，每回合由 bots3 代打下令，檢查無程式錯誤
-const puppeteer = require(process.env.PUPPETEER || '/tmp/cs/node_modules/puppeteer-core');
+const puppeteer = require('/tmp/cs/node_modules/puppeteer-core');
 (async () => {
   const side = process.argv[2] || 'han', shots = process.argv[3] === 'shot';
-  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files'] });
+  const b = await puppeteer.launch({ executablePath: process.env.PUPPETEER || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files'] });
   const p = await b.newPage(); await p.setViewport({ width: 1180, height: 760 });
   const errs = []; p.on('pageerror', e => errs.push('PAGE ' + e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 200)); });
   await p.goto(`file://${__dirname}/../index.html?solo=${side}&low=1`, { waitUntil: 'load' });
