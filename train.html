@@ -278,7 +278,7 @@ td b{font-family:var(--display);color:#ffe3a8}td .pg{display:block;font-size:12p
       <li>金色的「令」鍵會隨情況變成不同命令；有節拍時，等外圈縮到按鍵邊緣再按。</li>
       <li>手機橫放看得比較廣。鍵盤：方向鍵移動、J 攻、K 擋、L 無雙、空白鍵下令。</li>
     </ul>
-    <p><a class="cta ghost" href="index.html" style="text-decoration:none;display:inline-block">回到出塞</a></p>
+    <p><a class="cta ghost" href="index.html" onclick="return csBack()" style="text-decoration:none;display:inline-block">回到出塞</a></p>
     <p id="glWarn" hidden style="color:#ff8a66;font-weight:700"></p>
   </div>
 </div>
@@ -318,6 +318,7 @@ td b{font-family:var(--display);color:#ffe3a8}td .pg{display:block;font-size:12p
   <div class="endcard" id="endIn"></div>
 </div>
 
+<script>function csBack(){if(window.parent!==window){try{parent.postMessage('cs-train-close','*');return false;}catch(e){}}return true;}</script>
 <script src="lib/three.min.js"></script>
 <script>
 (()=>{
@@ -1840,7 +1841,7 @@ const ACT1={
         {b:'「以車禦侮，以騎逐利。」',pg:'兵書',you:rel[0],ok:rel[1]}
       ])}
       <p>訓練結束。記住兩件事：<b>結環要有時間</b>，<b>放騎要看準時機</b>。接下來的對戰裡，兵車走得慢、騎兵走得快；敵人會不會給你結環的時間，就看你怎麼排部隊了。</p>`,
-      [{t:'回到出塞，進入對戰',fn:()=>{location.href='index.html';}},{t:'再練一次',fn:()=>startAct(1)}]);
+      [{t:'回到出塞，進入對戰',fn:()=>{if(csBack())location.href='index.html';}},{t:'再練一次',fn:()=>startAct(1)}]);
   }
 };
 function a1March(f,dt,gate,final,sp){
@@ -2778,7 +2779,7 @@ holdBtn($('bLing'),lingPress);
 $('bMute').addEventListener('click',()=>{muted=!muted;$('bMute').textContent=muted?'靜':'聲';MUS.mute(muted);});
 $('bBook').addEventListener('click',()=>{if(G.mode!=='play'||!$('choice').hidden||!$('card').hidden)return;openBook();});
 $('bInBook').addEventListener('click',()=>{renderBook(G.act);$('book').hidden=false;});
-$('bMenu').addEventListener('click',()=>{if(!$('choice').hidden)return;if(confirm('回到出塞的首頁？這次訓練會中斷。'))location.href='index.html';});
+$('bMenu').addEventListener('click',()=>{if(!$('choice').hidden)return;if(confirm('回到出塞的首頁？這次訓練會中斷。')){if(csBack())location.href='index.html';}});
 $('bStop').addEventListener('click',()=>{if(G.mode==='play'&&G.act===2&&G.ph==='day'){const S=A2.st;S.days.push(Math.round(A2.dayDist*10)/10);S.traveled+=A2.dayDist;ACT2.stop();}});
 $('bGo').addEventListener('click',()=>{initAudio();if(AC&&AC.state==='suspended')AC.resume();MUS.start();$('intro').hidden=true;G.mode='play';G.paused=false;$('book').hidden=true;});
 document.querySelectorAll('.actc').forEach(b=>b.addEventListener('click',()=>{initAudio();if(AC&&AC.state==='suspended')AC.resume();startAct(+b.dataset.act);}));

@@ -11,8 +11,9 @@ function inline(file, expect) {
   if (n !== expect) throw new Error(file + ' script 數量和預期不同：' + n);
   return html;
 }
-let a = inline('index.html', 11).replace('href="train.html"', `href="${ONLINE}train.html"`);
-fs.writeFileSync(out, a);
-let b = inline('train.html', 1).replace(/href="index.html"/g, `href="${ONLINE}"`).replace("location.href='index.html'", `location.href='${ONLINE}'`);
+let b = inline('train.html', 1).replace(/href="index.html"/g, `href="${ONLINE}"`).replace(/location\.href='index\.html'/g, `location.href='${ONLINE}'`);
 fs.writeFileSync(out2, b);
+// 課堂用檔把訓練整個內嵌（base64），首頁按鈕用 iframe 打開，不換頁；在預覽視窗裡也能玩
+let a = inline('index.html', 11).replace('</body>', `<script type="text/plain" id="trainsrc">${Buffer.from(b, 'utf8').toString('base64')}</script>\n</body>`);
+fs.writeFileSync(out, a);
 console.log('寫出', out, (fs.statSync(out).size / 1024).toFixed(0), 'KB;', out2, (fs.statSync(out2).size / 1024).toFixed(0), 'KB');

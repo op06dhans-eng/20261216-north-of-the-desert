@@ -3,7 +3,30 @@
   'use strict';
   const R = window.CSR3, B = window.CSB3, F = window.CSField;
   const $ = s => document.querySelector(s);
-  const params = new URLSearchParams(location.search);
+  // 不換頁就切換模式（首頁→對電腦、再玩一次、老師開房間）：在預覽視窗或被包起來的網頁裡，換網址會被擋，所以一律在頁內重開
+  const nav = q => { try { history.replaceState(null, '', q); } catch (e) { } boot(q); };
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-nav]'); if (a) { e.preventDefault(); nav(a.getAttribute('data-nav')); return; }
+    const t = e.target.closest('[data-train]'); if (t) { e.preventDefault(); openTrain(); }
+  });
+  // 軍事訓練：課堂用單一檔把 train.html 內嵌成 base64，用 iframe 打開（不換頁）；網路版直接開 train.html
+  function openTrain() {
+    const src = document.getElementById('trainsrc');
+    if (!src) { location.href = 'train.html'; return; }
+    const html = new TextDecoder().decode(Uint8Array.from(atob(src.textContent.trim()), c => c.charCodeAt(0)));
+    const fr = document.createElement('iframe'); fr.id = 'trainframe'; fr.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:5000;background:#000'; fr.setAttribute('allow', 'fullscreen');
+    fr.srcdoc = html; document.body.appendChild(fr); setTimeout(() => { try { fr.contentWindow.focus(); } catch (e) { } }, 300);
+  }
+  window.__nav = nav; window.addEventListener('message', e => { if (e.data === 'cs-train-close') { const f = document.getElementById('trainframe'); if (f) f.remove(); } });
+  boot(location.search);
+
+  async function boot(search) {
+  const params = new URLSearchParams(search);
+  // 重開前清掉上一次的畫面
+  if (window.__S) { try { window.__S.destroy(); } catch (e) { } window.__S = null; } window.SCENE_READY = false; window.__T = null;
+  for (const id of ['panel', 'mapbtn', 'cap', 'hint', 'sendbar', 'tturn']) { const el = document.getElementById(id); if (el) el.innerHTML = ''; }
+  { const sb = document.getElementById('storybar'); if (sb) sb.remove(); const tf = document.getElementById('trainframe'); if (tf) tf.remove(); }
+  $('#cap').style.display = 'none'; $('#sendbar').style.display = 'none'; $('#tut').style.display = 'none'; $('#help').style.display = 'none'; document.body.className = 'home';
   const SOLO = ['han', 'xn'].includes(params.get('solo')) ? params.get('solo') : '';
   let role = SOLO ? 'A' : params.get('role');
   let room = SOLO ? 'SOLO' : (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
@@ -60,27 +83,27 @@
   }
 
   // ====================== 條碼 ======================
-  const ONLINE = window.CS_ONLINE || 'https://op06dhans-eng.github.io/20261216-north-of-the-desert/', WEBOK = /^https?:$/.test(location.protocol);
+  const ONLINE = window.CS_ONLINE || 'https://op06dhans-eng.github.io/20261216-north-of-the-desert/', WEBOK = /^https?:$/.test(location.protocol) && !/claudeusercontent|claude\.ai/.test(location.host);
   const joinUrl = r => `${WEBOK ? location.origin + location.pathname : ONLINE}?role=${r}&room=${room}${WEBOK ? LQ : ''}`;
   const qrSvg = t => { try { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 3, margin: 1, scalable: true }); } catch (e) { return ''; } };
 
   // ====================== 首頁 ======================
   if (!SOLO && (!['A', 'B', 'ref'].includes(role) || !room)) {
-    if (role === 'ref') { location.search = `?role=ref&room=${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('')}${LQ}`; return; }
+    if (role === 'ref') { nav(`?role=ref&room=${Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('')}${LQ}`); return; }
     $('#top .side').textContent = '出塞';
     panel.innerHTML = `<div class="card"><h2>出塞</h2>
       <p class="sub" style="margin-top:0">一支遠征軍帶著兵車和糧，深入草原找到了對手的主力；對手的騎兵來去如風，背後是全族的營地。雙方各有五支部隊，每回合同時秘密下令，${P.rounds} 回合定勝負。兩局互換陣營。</p>
       <p style="margin-bottom:6px"><b>先自己試一局（對電腦）：</b></p>
-      <div class="row"><a class="btn han" href="?solo=han" style="flex:1;text-align:center;text-decoration:none">我當南軍（遠征軍）</a><a class="btn xn" href="?solo=xn" style="flex:1;text-align:center;text-decoration:none">我當北軍（草原）</a></div>
+      <div class="row"><button class="btn han" data-nav="?solo=han" style="flex:1">我當南軍（遠征軍）</button><button class="btn xn" data-nav="?solo=xn" style="flex:1">我當北軍（草原）</button></div>
       <p style="margin:12px 0 6px"><b>出征前的軍事訓練（單人）：</b></p>
-      <a class="btn wide" href="train.html" style="display:block;text-align:center;text-decoration:none">把兵車結成車營，擋住騎兵</a></div>
+      <button class="btn wide" data-train style="display:block;width:100%">把兵車結成車營，擋住騎兵</button></div>
       <div class="card"><p style="margin-top:0"><b>課堂對戰：</b>請掃描老師畫面上的條碼，或輸入房號：</p>
       <input id="hroom" placeholder="房號（四碼）" maxlength="8" autocapitalize="characters" style="width:100%;padding:8px;border-radius:8px;border:1.5px solid var(--line);margin-bottom:8px">
       <div class="row"><button class="btn" id="ha" style="flex:1">加入甲隊</button><button class="btn" id="hb" style="flex:1">加入乙隊</button></div>
       <button class="btn go wide" id="hk" style="margin-top:12px;background:var(--gold);border-color:var(--gold);color:#fff">我是老師：開一間新房間</button>
-      <p class="sub" style="margin:10px 0 0">同一台電腦開老師、甲隊、乙隊三個視窗測試：<a href="?role=ref&room=TEST&local=1">單機測試</a>。</p></div>`;
-    const go = r => { const code = $('#hroom').value.trim().toUpperCase(); if (!code) { $('#hroom').focus(); $('#hroom').placeholder = '請先輸入房號'; return; } location.search = `?role=${r}&room=${encodeURIComponent(code)}`; };
-    $('#ha').onclick = () => go('A'); $('#hb').onclick = () => go('B'); $('#hk').onclick = () => (location.search = '?role=ref');
+      <p class="sub" style="margin:10px 0 0">同一台電腦開老師、甲隊、乙隊三個視窗測試：<a href="#" data-nav="?role=ref&room=TEST&local=1">單機測試</a>。</p></div>`;
+    const go = r => { const code = $('#hroom').value.trim().toUpperCase(); if (!code) { $('#hroom').focus(); $('#hroom').placeholder = '請先輸入房號'; return; } nav(`?role=${r}&room=${encodeURIComponent(code)}`); };
+    $('#ha').onclick = () => go('A'); $('#hb').onclick = () => go('B'); $('#hk').onclick = () => nav('?role=ref' + LQ);
     return;
   }
   document.body.className = role === 'ref' ? 'ref' : 'team';
@@ -413,7 +436,7 @@
       panel.innerHTML = `<div class="card"><h2>本局結束：${WHY[v.over.why]}</h2><p class="big">${v.over.win === 'draw' ? '平手。' : won ? `你們贏了這一局（第 ${v.over.round} 回合）！` : `這一局對方贏了（第 ${v.over.round} 回合）。`}</p>
         <p class="sub">地圖上現在顯示雙方全部的部隊。${SOLO ? '' : m.round === 1 ? '等老師開始第二局：兩隊互換陣營。' : '兩局都打完了，等老師揭曉。'}</p>
         ${m && !SOLO ? matchSummary(m) : ''}
-        ${SOLO ? `<p>電腦對手的打法：${esc(ref.botFor.B ? ref.botFor.B.name : '')}</p><div class="row"><a class="btn" href="?solo=${s}">再玩一次</a><a class="btn ${other(s)}" href="?solo=${other(s)}">換邊（當${SN[other(s)]}）</a><button class="btn go" id="story">揭曉：這是哪一場戰爭？</button></div>` : ''}</div>
+        ${SOLO ? `<p>電腦對手的打法：${esc(ref.botFor.B ? ref.botFor.B.name : '')}</p><div class="row"><button class="btn" data-nav="?solo=${s}">再玩一次</button><button class="btn ${other(s)}" data-nav="?solo=${other(s)}">換邊（當${SN[other(s)]}）</button><button class="btn go" id="story">揭曉：這是哪一場戰爭？</button></div>` : ''}</div>
         ${v.last ? `<div class="card"><h2>最後一回合戰報</h2>${reportHtml(v, v.last, s)}</div>` : ''}`;
       sendbar.style.display = 'none'; setHint('');
       if ($('#story')) $('#story').onclick = () => (window.CSStory3 ? CSStory3.open({ S, caption, after: () => render() }) : toast('史實說明還沒放進來'));
@@ -425,5 +448,6 @@
       if (v.phase === 'playing') ordersUI(); else overUI();
     }
     render();
+  }
   }
 })();

@@ -1,17 +1,18 @@
 // 課堂流程測試：老師 + 甲隊 + 乙隊三個視窗（local=1，同一個瀏覽器，http 伺服器）
-const puppeteer = require(process.env.PUPPETEER || '/tmp/cs/node_modules/puppeteer-core');
+const puppeteer = require('/tmp/cs/node_modules/puppeteer-core');
+const T0 = Date.now(); const L = (...a) => console.log(((Date.now() - T0) / 1000).toFixed(0) + 's', ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
-  const b = await puppeteer.launch({ protocolTimeout: 900000, executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await puppeteer.launch({ protocolTimeout: 900000, executablePath: process.env.PUPPETEER || '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const errs = [];
   const open = async (q, W, H) => { const p = await b.newPage(); await p.setViewport({ width: Math.round(W * .7), height: Math.round(H * .7) }); p.on('pageerror', e => errs.push(q + ': ' + e.stack)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('404')) errs.push(q + ': ' + m.text()); }); await p.goto(`http://localhost:8766/index.html?${q}&local=1&low=1`, { waitUntil: 'load' }); await p.waitForFunction('window.SCENE_READY', { timeout: 300000 }); if (!/role=ref/.test(q)) await p.evaluate(() => window.__S && window.__S.pause(true)); p.__shot = async (path) => { await p.evaluate(() => window.__S && window.__S.pause(false)); await sleep(1500); await p.screenshot({ path }); await p.evaluate(() => window.__S && window.__S.pause(true)); }; return p; };
   const room = 'T' + Math.floor(Math.random() * 900 + 100);
-  const ref = await open(`role=ref&room=${room}`, 1366, 800); await sleep(1500);
-  const A = await open(`role=A&room=${room}`, 390, 844), B = await open(`role=B&room=${room}`, 820, 1180); await sleep(1500);
-  for (const p of [A, B]) { await p.waitForSelector('#tx', { timeout: 20000 }); await p.click('#tx'); }
-  await sleep(500); await A.__shot('/tmp/c3_A_r1.png'); await ref.screenshot({ path: '/tmp/c3_ref1.png' });
+  L('open ref'); const ref = await open(`role=ref&room=${room}`, 1366, 800); await sleep(1500);
+  L('ref ok'); const A = await open(`role=A&room=${room}`, 390, 844), B = await open(`role=B&room=${room}`, 820, 1180); await sleep(1500);
+  L('A B ok'); for (const p of [A, B]) { await p.waitForSelector('#tx', { timeout: 20000 }); await p.click('#tx'); }
+  L('tutorial skipped'); await sleep(500); await A.__shot('/tmp/c3_A_r1.png'); L('shot A r1'); await ref.screenshot({ path: '/tmp/c3_ref1.png' });
   const click = async (p, sel) => { await p.evaluate(s => { const e = document.querySelector(s); if (e) e.click(); }, sel); await sleep(80); };
-  for (let t = 1; t <= 9; t++) {
+  for (let t = 1; t <= 9; t++) { L('turn', t);
     for (const p of [A, B]) {
       const can = await p.evaluate(() => !!document.querySelector('#send')); if (!can) continue;
       // 用介面下令：第一支部隊點「前進」再點一個可到的格子（透過 tap 處理函式），其餘用 bot
@@ -19,7 +20,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       await p.evaluate(() => { const s = document.querySelector('[data-s]'); if (s) s.click(); }); await sleep(150);
       if (t === 2) await p.__shot(`/tmp/c3_${p === A ? 'A' : 'B'}_order.png`);
       await p.evaluate(() => { const k = document.querySelector('[data-k="hold"]'); if (k) k.click(); }); await sleep(100);
-      await click(p, '#send');
+      await click(p, '#send'); L('sent', p === A ? 'A' : 'B');
     }
     await ref.waitForFunction(t => !/第 \d+ 回合/.test(document.querySelector('#tturn').textContent) || +document.querySelector('#tturn').textContent.match(/第 (\d+)／/)[1] > t, { timeout: 60000 }, t).catch(() => console.log('ref did not advance after', t));
     await sleep(9000);
