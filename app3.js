@@ -201,6 +201,7 @@
     const common = [
       { h: '每回合怎麼下令', b: `<p><span class="k">1</span>點一支自己的部隊（面板或地圖都可以）。地圖上會<b>亮起它走得到的格子</b>（寫著格名），<b>紅圈</b>是打得到的敵軍。</p><p><span class="k">2</span>點亮起的格子＝<b>前進</b>到那裡；點紅圈的敵軍＝<b>攻擊</b>它；也可以按<b>駐守</b>${side === 'han' ? '，中軍可以<b>結車營</b>' : '或<b>散開北撤</b>'}。</p><p><span class="k">3</span>按最下面的<b>「送出命令」</b>。雙方都送出後同時結算，地圖播出行軍和交戰。沒下令的部隊原地駐守。</p><p class="sub">騎兵一回合走 2 格、兵車 1 格；沙丘裡只走 1 格；河只能從渡口過。</p>` },
       { h: '交戰一句話', b: `<p><b>正面打只能把對方打退；要擊潰一軍，得從側面或後方打。</b>（和夾水對陣一樣）</p><p>戰果看<b>攻方合計 ÷ 守方</b>：超過 1 倍，守方折損、退一格；剛好 1 倍，雙方各折損 0.5；不到 1 倍，攻方吃虧。<b>從側面打 ×${P.side}、後方 ×${P.rear}，達 2 倍就擊潰</b>；${P.halfR} 倍以上守方折損一半。</p><p><b>但守方旁邊如果有它的友軍護著那一側（側翼警戒），側面、後方就沒有加成。</b>名牌上的小三角＝部隊面向。</p><p>每支部隊 3 格兵力（●●●），打光就被擊潰。${side === 'han' ? `你的騎兵主動攻擊 ×${P.hanMelee}（短兵近戰）；中軍結車營防守 ×${P.ring}。` : `對方騎兵近戰比你強，別正面硬衝；用兩翼繞到它側面、後方，或打落單的。`}這些加成都寫在名牌上。</p>` },
+      { h: '例：一回合怎麼算', b: `<p>南軍中軍在<b>丁6</b>結車營，左軍在<b>丙6</b>、右軍在<b>戊6</b>站在它兩側，都面向北。</p><p><span class="k">1</span>北軍左翼從<b>丙5</b>攻左軍：在左軍正面，1.0 ÷ 1.0 ＝ <b>1 倍</b> → 勢均力敵，各折 0.5，誰也不退。</p><p><span class="k">2</span>北軍游騎繞到<b>乙6</b>，從左軍<b>側面</b>攻：×${P.side}。左軍旁邊的中軍在丁6，離乙6不相鄰，護不到這一側 → 攻 1.5 ÷ 守 1.0 ＝ <b>1.5 倍</b> → 左軍折半、退一格。</p><p><span class="k">3</span>如果左翼和游騎<b>同一回合一起打</b>：1.0＋1.5 ＝ 2.5 倍，而且有人從側面打 → <b>左軍被擊潰</b>。</p><p><span class="k">4</span>換成有人打車營裡的中軍：守 1.0×${P.ring} ＝ 2，單支 1.0 只有 0.5 倍 → 攻方折半敗退。</p><p class="sub">結算後的戰報會把每一場的算式寫出來。</p>` },
     ];
     const H = [
       { h: `你是${SN.han}：遠征軍`, b: `<p>你帶著五支部隊、兵車和糧，深入草原，終於找到對手的主力。他們的營地在北邊河的對岸。</p><div class="okbox"><b>你的目標：</b>${GOAL}</div><p><b>你輸</b>：<b>中軍（兵車）</b>被擊潰，或 ${P.rounds} 回合結束時兩樣都沒做到。</p><p class="sub">兩局互換陣營。兩隊各贏一局時，用<b>比較少的回合</b>贏的那一隊獲勝。</p>` },
@@ -379,11 +380,12 @@
     function viewState(extra = {}) { if (!v) return { armies: [] }; return { armies: withNotes(armiesOf(v)), see: v.phase === 'over' ? null : v.see, ...extra }; }
     // ---- 可到達的格子：四方向最短路，不穿過任何看得到的部隊；沙丘終止；從沙丘出發只走一格
     function reach(a) {
-      const sp = P.speed[a.kind]; if (!sp || a.ring && false) return [];
+      const sp = P.speed[a.kind]; if (!sp) return [];
+      // 和規則引擎一樣：敵軍擋路、友軍可以穿過（它多半也會動），但不能停在友軍身上
       const occ = {}; for (const b of armiesOf(v)) if (b.id !== a.id) occ[b.x + ',' + b.y] = b;
       const out = [], seen = { [a.x + ',' + a.y]: 0 }; let fr = [[a.x, a.y, 0]];
       const maxS = F.kind(a.x, a.y) === 'dune' ? 1 : sp;
-      while (fr.length) { const nx = []; for (const [x, y, d] of fr) { if (d >= maxS) continue; if (d > 0 && F.kind(x, y) === 'dune') continue; for (const [dx, dy] of R.DIRS) { const X = x + dx, Y = y + dy, k = X + ',' + Y; if (!F.passable(X, Y) || k in seen) continue; seen[k] = d + 1; if (occ[k]) { if (occ[k].side !== a.side && occ[k].kind === 'camp' && a.side === 'han') out.push([X, Y]); continue; } out.push([X, Y]); nx.push([X, Y, d + 1]); } } fr = nx; }
+      while (fr.length) { const nx = []; for (const [x, y, d] of fr) { if (d >= maxS) continue; if (d > 0 && F.kind(x, y) === 'dune') continue; for (const [dx, dy] of R.DIRS) { const X = x + dx, Y = y + dy, k = X + ',' + Y; if (!F.passable(X, Y) || k in seen) continue; seen[k] = d + 1; const o = occ[k]; if (o) { if (o.side !== a.side) { if (o.kind === 'camp' && a.side === 'han') out.push([X, Y]); continue; } nx.push([X, Y, d + 1]); continue; } out.push([X, Y]); nx.push([X, Y, d + 1]); } } fr = nx; }
       return out;
     }
     function attackable(a) {

@@ -63,25 +63,23 @@
     return S;
   }
 
-  // 最短路：四方向，不能走河、不能穿過任何部隊（起點除外）；沙丘是終點或整回合只走一格的限制在走路時處理
+  // 最短路：四方向，不能走河；敵軍擋路要繞，友軍不算障礙（它多半也在動，真的沒讓開就在走路時停下）。
+  // 同樣長的路先走「直的」：先沿離目標比較遠的那個軸走，再轉彎，玩家看起來才像「往前走」而不是「先往旁邊閃」。
   function bfs(g, from, goal, blockEnemy, selfId) {
-    const prev = {}, q = [[from.x, from.y]]; prev[key(from.x, from.y)] = null;
-    const occ = {}; for (const a of alive(g)) if (a.id !== selfId) occ[key(a.x, a.y)] = a;
-    while (q.length) {
-      const [x, y] = q.shift();
-      if (x === goal[0] && y === goal[1]) break;
-      for (const [dx, dy] of DIRS) {
-        const nx = x + dx, ny = y + dy, k = key(nx, ny);
-        if (!F.passable(nx, ny) || k in prev) continue;
-        const o = occ[k];
-        if (o && !(nx === goal[0] && ny === goal[1])) continue; // 路上有人就繞
-        prev[k] = key(x, y); q.push([nx, ny]);
-      }
+    const me = g.armies[selfId]; const occ = {};
+    for (const a of alive(g)) if (a.id !== selfId && (!me || a.side !== me.side)) occ[key(a.x, a.y)] = a;
+    const dist = {}; const q = [[goal[0], goal[1]]]; dist[key(goal[0], goal[1])] = 0;
+    while (q.length) { const [x, y] = q.shift(); const d = dist[key(x, y)];
+      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy, k = key(nx, ny); if (!F.passable(nx, ny) || k in dist) continue; if (occ[k] && !(nx === from.x && ny === from.y)) continue; dist[k] = d + 1; q.push([nx, ny]); } }
+    const sk = key(from.x, from.y); if (!(sk in dist)) return null;
+    const path = [[from.x, from.y]]; let cur = [from.x, from.y], last = null;
+    while (dist[key(cur[0], cur[1])] > 0) {
+      const d0 = dist[key(cur[0], cur[1])];
+      const cands = DIRS.map(([dx, dy]) => [cur[0] + dx, cur[1] + dy, dx, dy]).filter(([x, y]) => dist[key(x, y)] === d0 - 1);
+      const ax = Math.abs(goal[0] - cur[0]), ay = Math.abs(goal[1] - cur[1]);
+      cands.sort((p, q2) => { const sp = (last && p[2] === last[0] && p[3] === last[1] ? 2 : 0) + ((p[2] ? ax : ay) >= (p[2] ? ay : ax) ? 1 : 0), sq = (last && q2[2] === last[0] && q2[3] === last[1] ? 2 : 0) + ((q2[2] ? ax : ay) >= (q2[2] ? ay : ax) ? 1 : 0); return sq - sp; });
+      const n = cands[0]; last = [n[2], n[3]]; cur = [n[0], n[1]]; path.push(cur);
     }
-    const gk = key(goal[0], goal[1]);
-    if (!(gk in prev)) return null;
-    const path = []; let k = gk;
-    while (k) { path.unshift(k.split(',').map(Number)); k = prev[k]; }
     return path; // 含起點
   }
 
@@ -158,39 +156,50 @@
         let goal = o.k === 'adv' ? o.to : [start[o.tg].x, start[o.tg].y];
         const path = bfs(g, a, goal, true, a.id);
         if (!path) { log.notes.push({ t: 'noPath', id: a.id }); continue; }
-        if (o.k === 'atk' || at(g, goal[0], goal[1]) && at(g, goal[0], goal[1]).id !== a.id) path.pop(); // 停在目標旁邊
+        { const occ = at(g, goal[0], goal[1]); if (o.k === 'atk' || occ && occ.side !== a.side) path.pop(); } // 目標是敵軍：停在它旁邊（友軍會讓開；沒讓開就在走路時停）
         plan[a.id] = { path: path.slice(1), done: [[a.x, a.y]], left: speedOf(a), o };
       }
     }
     for (let step = 0; step < 2; step++) {
-      const want = {};
-      for (const id in plan) {
-        const p = plan[id], a = A[id];
-        if (!a.alive || p.left <= 0 || !p.path.length) continue;
-        const nx = p.path[0];
-        if (F.kind(a.x, a.y) === 'dune' && step > 0) { p.left = 0; continue; } // 在沙丘上出發只走一格
-        (want[key(nx[0], nx[1])] ||= []).push(id);
-      }
-      for (const k in want) {
-        const ids = want[k], [x, y] = k.split(',').map(Number);
-        const occ = at(g, x, y);
-        if (occ) { // 有人：友軍擋路就停；敵軍在那裡就停在前面（攻擊在第 3 步算）
-          for (const id of ids) { plan[id].left = 0; if (occ.side !== A[id].side && occ.kind === 'camp' && A[id].side === 'han') { plan[id].capture = true; } }
-          continue;
+      const movedThisStep = new Set();
+      for (let pass = 0; pass < 6; pass++) { // 同一步裡反覆試：前面的友軍先讓開，後面的就能跟上
+        const want = {};
+        for (const id in plan) {
+          const p = plan[id], a = A[id];
+          if (!a.alive || p.left <= 0 || !p.path.length || movedThisStep.has(id)) continue;
+          const nx = p.path[0];
+          if (F.kind(a.x, a.y) === 'dune' && step > 0) { p.left = 0; continue; } // 在沙丘上出發只走一格
+          (want[key(nx[0], nx[1])] ||= []).push(id);
         }
-        if (ids.length > 1) {
-          const sides = new Set(ids.map(i => A[i].side));
-          if (sides.size > 1) { // 遭遇：兩軍都想進同一格，雙方停下，在第 3 步當作互相攻擊
-            for (const id of ids) { plan[id].left = 0; plan[id].meet = ids.filter(j => A[j].side !== A[id].side); }
-            log.notes.push({ t: 'meet', ids, at: [x, y] });
-          } else { // 友軍搶同一格：先到先得（順序照 IDS）
-            const first = ids[0]; for (const id of ids.slice(1)) plan[id].left = 0;
-            move(first, x, y);
+        let progressed = false;
+        for (const k in want) {
+          const ids = want[k], [x, y] = k.split(',').map(Number);
+          const occ = at(g, x, y);
+          if (occ) {
+            if (occ.side !== A[ids[0]].side) { // 敵軍在那裡：停在前面（攻擊在第 3 步算）
+              for (const id of ids) { plan[id].left = 0; if (occ.kind === 'camp' && A[id].side === 'han') plan[id].capture = true; }
+            } else if (!(plan[occ.id] && plan[occ.id].left > 0 && plan[occ.id].path.length && !movedThisStep.has(occ.id))) {
+              for (const id of ids) plan[id].left = 0; // 友軍站著不動：這回合走不過去
+            } // 否則：友軍正要走，等下一輪再試
+            continue;
           }
-          continue;
+          if (ids.length > 1) {
+            const sides = new Set(ids.map(i => A[i].side));
+            if (sides.size > 1) { // 遭遇：兩軍都想進同一格，雙方停下，在第 3 步當作互相攻擊
+              for (const id of ids) { plan[id].left = 0; plan[id].meet = ids.filter(j => A[j].side !== A[id].side); }
+              log.notes.push({ t: 'meet', ids, at: [x, y] });
+            } else { // 友軍搶同一格：先到先得（順序照 IDS），其餘等下一輪（可能改走別條）或停
+              const first = ids[0]; for (const id of ids.slice(1)) plan[id].left = 0;
+              move(first, x, y); movedThisStep.add(first); progressed = true;
+            }
+            continue;
+          }
+          move(ids[0], x, y); movedThisStep.add(ids[0]); progressed = true;
         }
-        move(ids[0], x, y);
+        if (!progressed) break;
       }
+      // 這一步沒走成、而且是被還沒讓開的友軍擋住的：這回合到此為止
+      for (const id in plan) { const p = plan[id]; if (!movedThisStep.has(id) && p.left > 0 && p.path.length) { const nx = p.path[0]; if (at(g, nx[0], nx[1])) p.left = 0; } }
     }
     function move(id, x, y) {
       const a = A[id], p = plan[id];

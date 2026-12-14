@@ -51,9 +51,10 @@
       // 單于露面就合攻；靠近警戒位置的敵軍就打
       // 貼到中軍旁邊的敵軍先打（以一侵以二收）
       assign(v, 'han', cav, foes.filter(f => md(f, M) <= 2), 1.05, out);
+      // 只打有把握的：單于或翼側後露出來（側擊達 1.5 倍以上）才出擊，其他時候守在警戒位置（車守騎攻）
       const xs = foes.find(f => f.id === 'xS');
-      if (xs) assign(v, 'han', cav, [xs], 1.1, out);
-      assign(v, 'han', cav, foes, 1.3, out);
+      if (xs) assign(v, 'han', cav, [xs], 1.25, out);
+      assign(v, 'han', cav, foes.filter(f => f.id !== 'xS'), 1.4, out);
       // 第 5 回合起單于還抓不到：前軍改走渡口奪營
       if (v.round >= 5 && A.hF.alive && !out.hF) { const c = A.xC; out.hF = md(A.hF, c) <= 3 ? { k: 'atk', tg: 'xC' } : goto(v, A.hF, A.hF.y <= 2 ? 3 : 2, A.hF.y <= 1 ? 0 : A.hF.y <= 2 ? 1 : A.hF.y - 2); }
       for (const a of cav) if (!out[a.id]) out[a.id] = goto(v, a, ...want[a.id]);

@@ -202,7 +202,8 @@
     cv.addEventListener('webglcontextlost', e => { e.preventDefault(); if (opt.onLost) opt.onLost(); });
     // ---- 行軍動畫：moves=[{army, path:[[x,y],...]}]
     // 行軍時馬腿前後擺（和訓練裡主將坐騎同一套：四條腿各差一個相位）
-    const gallop = (obj, ph, amp) => obj.traverse(o => { if (o.userData && o.userData.leg) o.rotation.x = Math.sin(ph + o.userData.leg.off) * amp; });
+    const _qx = new T.Quaternion(), _ax = new T.Vector3(1, 0, 0);
+    const gallop = (obj, ph, amp) => obj.traverse(o => { if (o.userData && o.userData.leg) { if (!o.userData.q0) o.userData.q0 = o.quaternion.clone(); _qx.setFromAxisAngle(_ax, Math.sin(ph + o.userData.leg.off) * amp); o.quaternion.copy(o.userData.q0).multiply(_qx); } });
     async function playMoves(moves, ms = 900, ctlr = {}) {
       const L = new T.Group(); scene.add(L); const toks = [];
       for (const m of moves) { if (!m.path || m.path.length < 2) continue; const g = new T.Group(); drawArmy(g, m.army, 0, 0); for (const c of g.children) { c.userData.bx = c.position.x; c.userData.bz = c.position.z; } L.add(g); toks.push({ g, pts: curvePts(m.path, 0), m }); }
