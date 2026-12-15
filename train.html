@@ -227,6 +227,7 @@ td b{font-family:var(--display);color:#ffe3a8}td .pg{display:block;font-size:12p
 </style>
 
 <canvas id="gl" aria-label="出征前的軍事訓練立體戰場"></canvas>
+<div aria-hidden="true" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 55%,rgba(64,36,10,.3) 100%)"></div>
 <div class="hud" id="hud" hidden>
   <div id="pad"></div>
   <div id="joyBase"><div id="joyKnob"></div></div>
@@ -447,10 +448,10 @@ const GEO_PINE=merge([bx(.26,2.2,.26,0x4a3220,0,1.1,0),bx(2,.75,2,0x4a6338,0,2.1
 const GEO_DEAD=merge([bx(.32,3.2,.32,0x3a2a1c,0,1.6,0,0,0,.08),bx(.14,1.5,.14,0x3a2a1c,.45,2.9,0,0,0,-.9),bx(.12,1.2,.12,0x3a2a1c,-.35,2.5,0,0,0,.85),bx(.1,1,.1,0x3a2a1c,0,3.5,0,.7)]);
 const GEO_WILLOW=merge([bx(.36,2.6,.36,0x4a3a28,0,1.3,0),bx(2.6,.8,2.6,0x7a8a3a,0,2.9,0),bx(2,.9,2,0x8a9a44,.2,3.6,.1,0,.6),
   ...[0,1,2,3,4,5,6,7].map(i=>{const a=i/8*TAU;return bx(.22,1.6,.22,0x8a9a44,Math.cos(a)*1.25,2.0,Math.sin(a)*1.25);})]);
-const GEO_SHRUB=merge([bx(1.1,.6,1,0x6f7a3a,0,.3,0),bx(.7,.5,.8,0x7d8a40,.2,.7,0,0,.6)]);
+const GEO_SHRUB=merge([bx(1.1,.55,1,0x7c7040,0,.28,0),bx(.7,.45,.8,0x8a7c46,.2,.66,0,0,.6),bx(.5,.35,.6,0x6e6238,-.3,.5,.2,0,.9)]);
 const GEO_REED=merge([0,1,2,3,4,5,6].map(i=>bx(.06,rand(1.4,2.2),.06,0xb8a46a,rand(-.5,.5),.9,rand(-.5,.5),rand(-.15,.15),0,rand(-.15,.15))));
-const GEO_TALLGRASS=merge([0,1,2,3,4,5,6,7,8,9].map(i=>bx(.12,rand(1.6,2.6),.12,0x9a9a54,rand(-.9,.9),1,rand(-.9,.9),rand(-.12,.12),0,rand(-.12,.12))));
-const GEO_GRASS=merge([bx(.5,.25,.5,0x8a8a44,0,.12,0),bx(.3,.35,.3,0x9a9a4c,.15,.17,.1,0,.5)]);
+const GEO_TALLGRASS=merge([0,1,2,3,4,5,6,7,8,9].map(i=>bx(.12,rand(1.6,2.6),.12,i%3?0xb8a062:0xa08a50,rand(-.9,.9),1,rand(-.9,.9),rand(-.12,.12),0,rand(-.12,.12))));
+const GEO_GRASS=merge([bx(.5,.22,.5,0x9a8a54,0,.11,0),bx(.3,.3,.3,0x8a7a48,.15,.15,.1,0,.5)]);
 const GEO_ROCK=merge([bx(1.4,.8,1.1,0x8b8070,0,.35,0),bx(.8,.6,.7,0x9c917e,.4,.8,0,0,.5)]);
 const GEO_STONE=merge([bx(.7,.35,.6,0x8b8070,0,.15,0),bx(.4,.3,.35,0x9c917e,.2,.35,.1,0,.5)]);
 const GEO_MUD=merge([cy(1,.04,0x4e3e2c,0,.02,0,0,0,0,10),cy(.7,.05,0x3e3022,.1,.03,.05,0,0,0,10)]);
@@ -474,7 +475,7 @@ function human(o){
   if(o.weapon==='spear')P.push({w:.06,h:2.4,d:.06,c:WOOD_D,x:-.36,y:1.0,z:.12,piv:'aR'},{w:.1,h:.3,d:.05,c:0xdfe3e6,x:-.36,y:2.3,z:.12,piv:'aR'},{w:.12,h:.1,d:.12,c:RED,x:-.36,y:2.1,z:.12,piv:'aR'});
   if(o.weapon==='xbow')P.push({w:.1,h:.1,d:.9,c:WOOD_D,x:0,y:.82,z:.2,piv:'aR'},{w:.9,h:.06,d:.08,c:0x5a2a18,x:0,y:.82,z:.6,piv:'aR'});
   if(o.weapon==='bundle')P.push({w:.5,h:.4,d:.4,c:0xc8b080,x:0,y:1.15,z:-.32});
-  if(o.weapon==='shield')P.push({w:.06,h:1.1,d:.7,c:0x7a2a1c,x:.5,y:1.0,z:.28,piv:'aL'},{w:.07,h:.2,d:.2,c:GOLD,x:.54,y:1.05,z:.28,piv:'aL'});
+  if(o.weapon==='shield')P.push({w:.06,h:1.1,d:.7,c:0x2c4a86,x:.5,y:1.0,z:.28,piv:'aL'},{w:.07,h:.2,d:.2,c:GOLD,x:.54,y:1.05,z:.28,piv:'aL'});
   P.push({geo:geoShadow,w:1,h:1,d:1,c:0,x:0,y:.03,z:0,shadow:true});
   return P;
 }
@@ -504,14 +505,14 @@ function oxParts(){
   P.push({geo:geoShadow,w:1.6,h:1,d:2.6,c:0,x:0,y:.03,z:0,shadow:true});
   return P;
 }
-const SONG={tunic:0x7f3426,arm:0x6e2a20,legs:0x2c2420,chest:0x9a3a2c,pauld:0x5a2a22,helm:0x3a2a24,brim:0x8e1a10,crest:0xd23a2b};
+const SONG={tunic:0x2c56a8,arm:0x3a66bd,legs:0x2c2c38,chest:0x56607a,pauld:0x4f7fd0,helm:0x3a3e48,brim:0x24427e,crest:0xe8c870};
 const PARTS={
   songSpear:human({...SONG,weapon:'spear'}),
   songXbow:human({...SONG,weapon:'xbow',crest:null}),
   songShield:human({...SONG,weapon:'shield'}),
   pusher:human({tunic:0x8a7a62,arm:0x7a6a52,legs:0x4a4036,cap:0x2a221c,weapon:'none'}),
   deserter:human({tunic:0x8a7a62,arm:0x7a6a52,legs:0x4a4036,cap:0x2a221c,weapon:'bundle'}),
-  songCav:rider({horse:0x5a3a28,tunic:0x7f3426,arm:0x6e2a20,legs:0x2c2420,chest:0x9a3a2c,helm:'cone',helmC:0x3a2a24,weapon:'lanceUp'}),
+  songCav:rider({horse:0x5a3a28,tunic:0x2c56a8,arm:0x3a66bd,legs:0x2c2c38,chest:0x56607a,helm:'cone',helmC:0x3a3e48,weapon:'lanceUp'}),
   jinHeavy:rider({horse:0x2a2420,barding:0x5a5f62,bardTrim:0x2e3236,tunic:0x2e2a2c,arm:0x3e4246,legs:0x1e1a1a,chest:0x6a7074,helm:'cone',helmC:0x4a5054,weapon:'lance'}),
   jinLight:rider({horse:0x3a3028,tunic:0x3a3a40,arm:0x2e2e34,legs:0x1e1a1a,helm:'fur',helmC:0x4a4a50,weapon:'bow'}),
   nomad:rider({horse:0x9a7048,tunic:0x8a6a3a,arm:0x7a5a30,legs:0x4a3a28,helm:'fur',helmC:0x5a4028,weapon:'bow'}),
@@ -611,6 +612,87 @@ function hills(scn,col,R,n,h,cx,cz){
   placeAll(scn,merge([cone(18,h,col,0,h/2-1,0,0,0,0,6),cone(11,h*.7,col,9,h*.35-1,4,0,.5,0,6)]),P);
 }
 function ringPlaces(n,r0,r1,avoid,cx,cz){const P=[];let tries=0;while(P.length<n&&tries++<n*30){const a=Math.random()*TAU,r=rand(r0,r1);const x=(cx||0)+Math.cos(a)*r,z=(cz||0)+Math.sin(a)*r;if(avoid&&avoid(x,z))continue;P.push({x,z,ry:Math.random()*TAU,s:rand(.75,1.25)});}return P;}
+/* ================= 漠北畫風（和出塞戰場同一套）：落日、陰山、沙丘、斜陽影子、孤煙、風塵 ================= */
+const SUNV=new THREE.Vector3(-.95,.2,.24).normalize(),SUNL=new THREE.Vector3(-100,58,24).normalize();
+let EPIC=null;
+function epicSky(scn,HOR){
+  const g=new THREE.SphereGeometry(400,48,24),p=g.attributes.position,cols=[],top=new THREE.Color(0x6f8ead),Hc=new THREE.Color(HOR),L=new THREE.Color(0xb8a07a),glow=new THREE.Color(0xf4b56e),c=new THREE.Color(),v=new THREE.Vector3();
+  for(let i=0;i<p.count;i++){const y=p.getY(i)/400;if(y>=0)c.copy(Hc).lerp(top,Math.pow(y,.62));else c.copy(Hc).lerp(L,Math.min(1,-y*3));
+    v.set(p.getX(i),p.getY(i),p.getZ(i)).normalize();const sd=Math.max(0,v.dot(SUNV)),hz=1-Math.min(1,Math.abs(y)*2.2);c.lerp(glow,Math.min(.75,Math.pow(sd,6)*.8+Math.pow(sd,2)*.18*hz));cols.push(c.r,c.g,c.b);}
+  g.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
+  sky=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false,depthWrite:false,depthTest:false}));sky.renderOrder=-10;sky.userData.ns=1;scn.add(sky);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:radialTex([[0,'rgba(255,252,236,1)'],[.075,'rgba(255,246,220,1)'],[.11,'rgba(255,214,150,.62)'],[.3,'rgba(255,190,120,.22)'],[1,'rgba(255,180,110,0)']]),transparent:true,depthWrite:false,fog:false}));
+  s.position.copy(SUNV).multiplyScalar(380);s.scale.set(220,220,1);s.renderOrder=-9;sky.add(s);
+}
+const duneH=(x,z)=>{const d=Math.hypot(x,z)-112;if(d<=0)return 0;const q=Math.min(1,d/90),m=q*q*(3-2*q);
+  const u=x*.82-z*.57,v=x*.57+z*.82,w=Math.sin(u*.045+Math.sin(v*.017)*2.3+Math.sin(x*.01-z*.008)*1.6);
+  const crest=Math.pow((w+1)/2,2.4),big=.6+.4*Math.sin(x*.009+1.3)*Math.sin(z*.0072-.4),ramp=Math.max(0,Math.min(1,(Math.hypot(x,z)-140)/260));
+  return m*(1+crest*(5+22*ramp)*big+ramp*6);};
+function epicWorld(scn){
+  // 斜陽：真正的影子，跟著鏡頭看的地方走
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  scn.add(new THREE.HemisphereLight(0xd3dbe6,0x7c5a34,.64));
+  const sun=new THREE.DirectionalLight(0xffd8a2,1.2);sun.castShadow=true;
+  const lo=/iPad|iPhone|Android/.test(navigator.userAgent)&&(window.devicePixelRatio||1)>2;sun.shadow.mapSize.set(lo?1024:2048,lo?1024:2048);
+  const sc=sun.shadow.camera;sc.left=-46;sc.right=46;sc.top=46;sc.bottom=-46;sc.near=10;sc.far=300;sun.shadow.bias=-4e-4;sun.shadow.normalBias=.04;
+  scn.add(sun);scn.add(sun.target);
+  // 沙丘：一圈極座標網格，訓練場中間是平的
+  {const NA=220,NR=70,pos=[],col=[],uv=[],idx=[],cLo=new THREE.Color(0xae8756),cHi=new THREE.Color(0xe6cd9a),cM=new THREE.Color();
+    for(let j=0;j<NR;j++){const r=100+560*Math.pow(j/(NR-1),1.8);for(let i=0;i<=NA;i++){const a=i/NA*TAU,x=Math.cos(a)*r,z=Math.sin(a)*r,h=duneH(x,z);
+      pos.push(x,h-.3,z);const n=Math.sin(x*.05+z*.031)*.5+.5;cM.copy(cLo).lerp(cHi,Math.min(1,h/26*.85+n*.22));col.push(cM.r,cM.g,cM.b);uv.push(x/9,z/9);}}
+    for(let j=0;j<NR-1;j++)for(let i=0;i<NA;i++){const a=j*(NA+1)+i,b=a+1,c=a+NA+1,d=c+1;idx.push(a,b,c,b,d,c);}
+    const gd=new THREE.BufferGeometry();gd.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));gd.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gd.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));gd.setIndex(idx);gd.computeVertexNormals();
+    const m=new THREE.Mesh(gd,new THREE.MeshLambertMaterial({vertexColors:true,map:rippleTex()}));m.userData.ns=1;m.userData.rx=1;scn.add(m);}
+  // 陰山：三重連綿的山脊，越遠越高越淡
+  {const pos=[],col=[],cs=new THREE.Color(),ce=new THREE.Color(),cq=new THREE.Color();
+    const nz=(a,s)=>Math.sin(a*3+s)*.46+Math.sin(a*7.3+s*2.1)*.27+Math.sin(a*17.9+s*.7)*.15+Math.sin(a*43+s*3.3)*.08+Math.sin(a*97+s*5.1)*.04;
+    for(const [r,h0,h1,cB,cT,s,wk] of [[270,22,84,0xa88660,0x86705a,5.7,1.05],[345,50,135,0x9c8a78,0x787484,1.3,1.1],[430,80,170,0xbcb0a0,0xa6a6b6,8.2,1.2]]){
+      const N=280,C=[];cs.set(cB);ce.set(cT);
+      for(let i=0;i<=N;i++){const a=i/N*TAU,n=nz(a,s),pk=Math.pow(Math.max(0,Math.sin(a*6+s*1.7)),10)*.7+Math.pow(Math.max(0,Math.sin(a*11+s*.6)),16)*.35;
+        const h=h0+(h1-h0)*Math.min(1.15,Math.max(0,.5+.6*n+pk)),w=(h0+h1)*.5*wk*(.85+.3*(.5+.5*Math.sin(a*2.3+s)));C.push([Math.cos(a),Math.sin(a),r+8*Math.sin(a*5+s),h,w,rand(.5,.66),rand(.84,.96)]);}
+      const P=(c,j)=>{const [cx,sz,r0,h,w,m1,m2]=c,rad=[r0,r0+w*.42,r0+w*.78,r0+w,r0+w*1.9][j],y=[-6,h*m1,h*m2,h,-6][j];return [cx*rad,y,sz*rad];};
+      for(let i=0;i<N;i++)for(let j=0;j<4;j++){const a0=P(C[i],j),a1=P(C[i],j+1),b0=P(C[i+1],j),b1=P(C[i+1],j+1),sh=.95+.07*Math.sin(i*.23+s)+rand(-.025,.025),st=j===1?.93:1;
+        for(const q of [a0,b1,b0,a0,a1,b1]){pos.push(q[0],q[1],q[2]);cq.copy(cs).lerp(ce,Math.min(1,Math.max(0,q[1]/(h1*.9)))).multiplyScalar(sh*st);col.push(cq.r,cq.g,cq.b);}}}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();
+    const m=new THREE.Mesh(g,vcMat);m.userData.ns=1;scn.add(m);}
+  // 山嵐：夾在山脊之間的暖黃沙霧
+  const mt=radialTex([[0,'rgba(255,253,244,.9)'],[.5,'rgba(255,253,244,.45)'],[1,'rgba(255,253,244,0)']]),mm=new THREE.SpriteMaterial({map:mt,color:0xf2dcb4,transparent:true,opacity:.55,depthWrite:false,fog:false});
+  const mists=[];for(let i=0;i<30;i++){const a=i/30*TAU+rand(-.1,.1),r=[300,370,450][i%3]+rand(-15,15),s=new THREE.Sprite(mm);s.scale.set(rand(200,340),rand(30,50),1);s.position.set(Math.cos(a)*r,rand(12,30)+(i%3)*18,Math.sin(a)*r);scn.add(s);mists.push({s,x:s.position.x,ph:rand(0,6)});}
+  // 烽燧與孤煙
+  const st=radialTex([[0,'rgba(255,255,255,.9)'],[.5,'rgba(255,255,255,.35)'],[1,'rgba(255,255,255,0)']]),smokes=[];
+  for(const [bx2,bz] of [[-150,-185],[175,-230],[-235,40],[215,120]]){const by=duneH(bx2,bz);
+    for(const [w,h,d,c,y] of [[6,10,6,0x9a7a52,4],[7.4,1,7.4,0x7d6242,9.4],[2.8,2,2.8,0x5e4630,10.8]]){const m=new THREE.Mesh(BOX,lam(c));m.scale.set(w,h,d);m.position.set(bx2,by+y,bz);scn.add(m);}
+    for(let i=0;i<18;i++){const m=new THREE.SpriteMaterial({map:st,color:0xebe4d6,transparent:true,depthWrite:false,opacity:0}),s=new THREE.Sprite(m);scn.add(s);smokes.push({s,m,x:bx2,y:by+12,z:bz,ph:i/18});}}
+  // 風塵：鏡頭附近飄的細沙、貼地的沙流
+  const NG=700,gp=new Float32Array(NG*3),gc=new Float32Array(NG*3),ca=new THREE.Color(0x9a6a36),cb=new THREE.Color(0xf6e2b8),ct=new THREE.Color();
+  for(let i=0;i<NG;i++){gp[i*3]=rand(-60,60);gp[i*3+1]=rand(.2,1)**2*14;gp[i*3+2]=rand(-60,60);ct.copy(ca).lerp(cb,Math.random());gc[i*3]=ct.r;gc[i*3+1]=ct.g;gc[i*3+2]=ct.b;}
+  const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(gp,3));gg.setAttribute('color',new THREE.BufferAttribute(gc,3));
+  const grains=new THREE.Points(gg,new THREE.PointsMaterial({vertexColors:true,size:.22,map:radialTex([[0,'rgba(255,255,255,1)'],[1,'rgba(255,255,255,0)']]),transparent:true,opacity:.55,depthWrite:false}));grains.frustumCulled=false;scn.add(grains);
+  const NS=260,sb=new Float32Array(NS*3),sl=new Float32Array(NS),sp=new Float32Array(NS*6);
+  for(let i=0;i<NS;i++){sb[i*3]=rand(-60,60);sb[i*3+1]=.08+Math.random()**3*.8;sb[i*3+2]=rand(-60,60);sl[i]=rand(.8,2.6);}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sp,3));
+  const streaks=new THREE.LineSegments(sg,new THREE.LineBasicMaterial({color:0xe4c08a,transparent:true,opacity:.35,depthWrite:false}));streaks.frustumCulled=false;scn.add(streaks);
+  const wind=new THREE.Vector3(1,0,.55).normalize();let shT=0;
+  const markSh=o=>{if(!o.isMesh||o.userData.shd)return;o.userData.shd=1;const m=Array.isArray(o.material)?o.material[0]:o.material,op=!!m&&!m.transparent&&!o.userData.ns;o.castShadow=op;o.receiveShadow=op||!!o.userData.rx;};
+  const wrapAt=(a,j,cx,cz)=>{if(a[j]-cx>60)a[j]-=120;if(a[j]-cx<-60)a[j]+=120;if(a[j+2]-cz>60)a[j+2]-=120;if(a[j+2]-cz<-60)a[j+2]+=120;};
+  EPIC={tick(dt){
+    const cx=CAM.look.x,cz=CAM.look.z;
+    sun.target.position.set(cx,0,cz);sun.position.set(cx+SUNL.x*160,SUNL.y*160,cz+SUNL.z*160);
+    if((shT-=dt)<=0){shT=.5;scn.traverse(markSh);}
+    for(const m of mists)m.s.position.x=m.x+Math.sin(clock*.05+m.ph)*22;
+    for(const q of smokes){const t=(clock*.04+q.ph)%1,s=4+t*22;q.s.position.set(q.x+t*t*18,q.y+t*75,q.z+t*t*10);q.s.scale.set(s,s,1);q.m.opacity=Math.min(1,t*8)*(1-t)*.6;}
+    const gust=1+.32*Math.sin(clock*1.1)+.18*Math.sin(clock*2.9+1);
+    for(let i=0;i<NG;i++){const j=i*3,v=(5+(i%7))*gust*dt;gp[j]+=wind.x*v;gp[j+2]+=wind.z*v;gp[j+1]+=Math.sin(clock*3+i)*dt*.5;if(gp[j+1]<.15)gp[j+1]=.15;wrapAt(gp,j,cx,cz);}
+    gg.attributes.position.needsUpdate=true;
+    for(let i=0;i<NS;i++){const j=i*3,v=(9+(i%5)*2)*gust*dt;sb[j]+=wind.x*v;sb[j+2]+=wind.z*v;wrapAt(sb,j,cx,cz);const L=sl[i]*(.7+.5*gust),o=i*6;sp[o]=sb[j];sp[o+1]=sb[j+1];sp[o+2]=sb[j+2];sp[o+3]=sb[j]+wind.x*L;sp[o+4]=sb[j+1];sp[o+5]=sb[j+2]+wind.z*L;}
+    sg.attributes.position.needsUpdate=true;
+  }};
+}
+function rippleTex(){
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#ffffff';x.fillRect(0,0,128,128);
+  for(let i=0;i<26;i++){const y0=i*4.92+rand(-1,1);for(const [dy,cl] of [[0,'rgba(120,86,46,0.22)'],[1.3,'rgba(255,248,230,0.5)']]){x.strokeStyle=cl;x.lineWidth=1;x.beginPath();for(let k=0;k<=128;k+=4)x.lineTo(k,y0+dy+Math.sin(k/128*TAU*2+i)*1.6);x.stroke();}}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;
+}
 function lights(scn,hemiTop,hemiBot,hi,sunC,si,sx,sy,sz){scn.add(new THREE.HemisphereLight(hemiTop,hemiBot,hi));const s=new THREE.DirectionalLight(sunC,si);s.position.set(sx,sy,sz);scn.add(s);}
 
 /* ================= 主將坐騎 ================= */
@@ -1524,12 +1606,15 @@ const A1={R:13,N:36,gates:[4,13,22,31],exitGate:31,CLA:-1.0};
 const GEO_SLOT_RED=merge([{geo:new THREE.RingGeometry(2.0,2.5,28),w:1,h:1,d:1,c:0xff5a3a,x:0,y:.05,z:0,rx:-Math.PI/2,ry:0,rz:0}]);
 function a1SlotPos(i,r){const a=i/A1.N*TAU;return [Math.cos(a)*(r||A1.R),Math.sin(a)*(r||A1.R),a];}
 function buildAct1(){
-  const scn=new THREE.Scene();const HOR=0xe6dcc4;
-  scn.background=new THREE.Color(HOR);scn.fog=new THREE.Fog(HOR,80,280);
-  skyDome(scn,0x6f8fb8,HOR,0xb8a888);lights(scn,0xfff4e0,0x6a6040,.85,0xfff0d0,.9,40,60,20);
-  ground(scn,'#9a9654',.5,800,160);
-  patches(scn,['#8a8a48','#a89a5c','#7f8a44'],60,()=>{const a=Math.random()*TAU,r=rand(0,130);return [Math.cos(a)*r,Math.sin(a)*r];},[6,16]);
-  hills(scn,0x8a9a78,240,28,22);
+  const scn=new THREE.Scene();const HOR=0xdfc69c;
+  scn.background=new THREE.Color(HOR);scn.fog=new THREE.Fog(HOR,90,560);
+  epicSky(scn,HOR);epicWorld(scn);
+  {// 沙地：細沙的顆粒＋一道道風紋
+    const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle='#c4a46e';x.fillRect(0,0,256,256);
+    for(let i=0;i<5200;i++){const v=Math.random()-.5;x.fillStyle=v>0?`rgba(255,240,210,${v*.32})`:`rgba(70,44,20,${-v*.32})`;x.fillRect(Math.random()*256|0,Math.random()*256|0,1+(Math.random()<.2),1);}
+    for(let i=0;i<18;i++){const y0=i*14.2+rand(-2,2);for(const [dy,cl] of [[0,'rgba(110,76,40,.16)'],[2,'rgba(255,246,222,.28)']]){x.strokeStyle=cl;x.lineWidth=1.4;x.beginPath();for(let k=0;k<=256;k+=8)x.lineTo(k,y0+dy+Math.sin(k/256*TAU*2+i*1.7)*3);x.stroke();}}
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(110,110);t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    const g=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),new THREE.MeshLambertMaterial({map:t}));g.rotation.x=-Math.PI/2;g.rotation.z=.6;g.userData.ns=1;g.userData.rx=1;scn.add(g);}
   const nearCity=(x,z)=>x>-26&&x<26&&z<-70&&z>-110;
   placeAll(scn,GEO_GRASS,ringPlaces(300,4,150,(x,z)=>Math.hypot(x,z)<17||nearCity(x,z)));
   placeAll(scn,GEO_SHRUB,ringPlaces(50,24,150,(x,z)=>nearCity(x,z)));
@@ -1544,7 +1629,7 @@ function buildAct1(){
   // 車與標記
   A1.carSet=DynSet(scn,GEO_WUGANG,40,[2.4,4]);A1.jmSet=DynSet(scn,GEO_JUMA,4);
   A1.slotSet=DynSet(scn,GEO_SLOT,40);A1.slotRed=DynSet(scn,GEO_SLOT_RED,40);
-  banner(scn,4.2,.6,'帥',0xb8281c,'#f3d58a',6.2);banner(scn,-6,6,'弩',0x8e1a10,'#f3d58a',4.6);
+  banner(scn,4.2,.6,'帥',0x1d3560,'#f3d58a',6.2);banner(scn,-6,6,'弩',0x24427e,'#f3d58a',4.6);
   return scn;
 }
 function a1Reset(full){
@@ -2851,6 +2936,7 @@ function loop(now){
   renderUnits();
   poseHero(sdt||.0001);
   updCamera(dt,false);hud(dt);
+  if(EPIC&&curAct!==ACT2&&curAct!==ACT3)EPIC.tick(dt);
   renderer.render(scene,camera);
 }
 window.__CZ={G,P,A0,A1,A2,A3,ACT0,ACT1,ACT2,ACT3,BEAT,CUE,LING,RND,CAM,startAct,showTitle,renderer,get scene(){return scene;}};

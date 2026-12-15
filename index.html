@@ -12,6 +12,13 @@ body{display:flex;flex-direction:column}
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 10px;background:#2b2a26;color:#fff;font-size:15px}
 #bar .sp{flex:1}
 .chip{background:#4a473f;border-radius:999px;padding:1px 8px;font-size:12.5px;white-space:nowrap}
+.chip.wind{background:#b0802c;color:#fff7e0;font-weight:700}
+.mu h3{margin:.2em 0 .4em;color:#8a1c14}.mut{border-collapse:collapse;width:100%;font-size:14px;line-height:1.45}.mut th{text-align:left;white-space:nowrap;vertical-align:top;padding:4px 8px 4px 0;color:#5a4320}.mut td{padding:4px 0;border-top:1px solid #0001}.mut tr:first-child td{border-top:0}#modal .mu{margin-top:10px;padding-top:8px;border-top:2px solid #b0802c55}
+body.cstorm #board canvas{filter:sepia(.25) saturate(1.1) brightness(.92)}
+body.cstorm #board{position:relative}
+body.cstorm #board::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,rgba(176,128,60,.16),rgba(196,150,80,.06) 40%,rgba(176,128,60,.14));animation:cswind 3s linear infinite alternate}
+@keyframes cswind{from{opacity:.75}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){body.cstorm #board::after{animation:none}}
 .tB{color:#fff;background:var(--blue);border-radius:6px;padding:1px 8px}
 .tR{color:#fff;background:var(--red);border-radius:6px;padding:1px 8px}
 #main{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -203,6 +210,15 @@ input[type=checkbox]{width:22px;height:22px}
     sight: 2,
     hillDef: 1.5,
     campDef: 2,
+    // 依托車營：騎兵（步兵）和己方結營的兵車前後左右相鄰時，防守 ×campCover；campRally＝側背挨打不會被一舉擊潰（段漢中頁 79：車營是「野戰防禦工事和進攻出發陣地」）
+    campCover: 1.25,
+    campRally: true,
+    // 車營弓弩：結營的兵車每回合結束時射傷四周相鄰的敵軍（段漢中頁 75「车兵、步兵利用战车工事掩护射箭杀伤犯阵的敌方骑兵」、頁 78）；數字是遊戲設計
+    campShot: 0,
+    // 僵持中往後脫離、對手沒有一起走開：被追打一下（漠北）
+    disHit: 0.5,
+    // 衝車營被擋下（打不退車營）：攻方在弓弩下死傷、隊形散亂，下一回合陣亂（段漢中頁 75「杀伤犯阵的敌方骑兵」）
+    campDis: false,
     // 兵車結營：藍軍的兵車那一軍下「固守」令，就把車圍成一圈（車營）：防守加成，而且四面都算正面（沒有側背）
     hillSight: 1,
     // 兩格視野的地圖：站在高地上的一軍多看這麼多步（登高望遠）
@@ -294,10 +310,14 @@ input[type=checkbox]{width:22px;height:22px}
     return m.alive && Math.abs(m.x - u.x) + Math.abs(m.y - u.y) === 1;
   });
   // 視野：有 river.sight 的地圖上，每一軍只看得到 sight 步以內的點位（前後左右各算一步，斜角算兩步）；更遠的敵軍看不到，只記得上一次看到它在哪裡
-  var sightOf = (S) => fogOn(S) && (S.map.river && S.map.river.sight || S.map.sight) || 0;
+  // 大風：S.storm＝{ at, len }，開局時在 map.storm 的 from～to 回合之間抽一個；起風的回合起連續 len 回合，雙方都只看得到相鄰一格，高地也看不遠
+  var stormOn = (S) => !!(S && S.storm && !S.over && S.round >= S.storm.at && S.round < S.storm.at + S.storm.len);
+  // 0＝沒有風；1＝風勢漸起（下一回合起大風）；2＝大風中
+  var stormLvl = (S) => !S || !S.storm || S.over ? 0 : stormOn(S) ? 2 : S.round === S.storm.at - 1 ? 1 : 0;
+  var sightOf = (S) => fogOn(S) && (stormOn(S) ? 1 : S.map.river && S.map.river.sight || S.map.sight) || 0;
   var inSight = (S, side, x, y) => ["L", "M", "R"].some((n) => {
     const m = S.units[side + n];
-    return m.alive && Math.abs(m.x - x) + Math.abs(m.y - y) <= sightOf(S) + (terrAt(S, m.x, m.y) === "hill" ? P.hillSight : 0);
+    return m.alive && Math.abs(m.x - x) + Math.abs(m.y - y) <= sightOf(S) + (terrAt(S, m.x, m.y) === "hill" && !stormOn(S) ? P.hillSight : 0);
   });
   var farHidden = (S, side, u) => sightOf(S) > 0 && u.alive && u.side !== side && !u.eng && !inSight(S, side, u.x, u.y);
   var hiddenFrom = (S, side, u) => waterHidden(S, side, u) || farHidden(S, side, u);
@@ -335,7 +355,7 @@ input[type=checkbox]{width:22px;height:22px}
   var RIVER_MAP4 = { name: "夾水對陣", maxRounds: 12, river: { row: 3, ys: [3, 4, 3, 2, 3], fog: true, sight: 2, dam: { at: [0, 3], build: 1 }, hist: { name: "濰水", west: "B" } }, cells: { "0,3": "head", "1,4": "ford", "2,3": "ford", "3,2": "ford", "4,3": "ford", "1,3": "hill", "3,3": "hill", "0,0": "hill", "4,6": "hill" } };
   // 漠北（出塞）：沒有河。大漠上一座小丘在正中央（高地），兩翼各一片沙丘（車陷沙丘減半、騎兵不受影響）。
   // 藍軍從南邊（下）出塞北上，紅軍在北邊（上）；兩格視野的戰爭迷霧（map.fog／map.sight 和河川地圖的 river.fog／river.sight 同義）。
-  var MOBEI_MAP = { name: "漠北", maxRounds: 12, fog: true, sight: 2, hist: { name: "漠北之戰" }, cells: { "2,3": "hill", "0,3": "mud", "4,3": "mud" } };
+  var MOBEI_MAP = { name: "漠北", maxRounds: 12, fog: true, sight: 2, storm: { from: 4, to: 6, len: 3 }, hist: { name: "漠北之戰" }, cells: { "2,3": "hill", "0,3": "mud", "4,3": "mud" } };
   var ONLY_MAP = window.ZF_ONLY === "mobei" ? MOBEI_MAP : RIVER_MAP4;
   var DEF_CMD = "free";
   var damOf = (S) => S && S.map && S.map.river && S.map.river.dam || null;
@@ -432,6 +452,7 @@ input[type=checkbox]{width:22px;height:22px}
       map: opts.map || PLAIN_MAP,
       know: { B: {}, R: {} }
     };
+    if (S.map.storm && fogOn(S)) S.storm = { at: S.map.storm.from + rnd.i(S.map.storm.to - S.map.storm.from + 1), len: S.map.storm.len || 2 };
     if (damOf(S)) S.dam = damOf(S).build ? { up: false, prog: 0, know: { B: false, R: false } } : { up: true };
     if (fogOn(S)) {
       S.seen = { B: {}, R: {} };
@@ -484,6 +505,10 @@ input[type=checkbox]{width:22px;height:22px}
   }
   // 哪一軍能結車營：藍軍（南軍）的兵車
   var isCampable = (u) => !!u && u.type === "car" && u.side === "B";
+  var byCamp = (S, t) => !!(S && P.campCover && t && t.type === "inf" && !t.eng && ["L", "M", "R"].some((n) => {
+    const c = S.units[t.side + n];
+    return c && c.alive && c.camp && Math.abs(c.x - t.x) + Math.abs(c.y - t.y) === 1;
+  }));
   function dirMult(a, t) {
     const d = dirName(a, t);
     if (d === "front") return 1;
@@ -559,6 +584,10 @@ input[type=checkbox]{width:22px;height:22px}
         p *= P.campDef;
         f.push("結車營×" + P.campDef);
       }
+      if (byCamp(S, t)) {
+        p *= P.campCover;
+        f.push("依托車營×" + P.campCover);
+      }
       if (tr === "mud" && t.type === "car") {
         p *= P.mudCar;
         f.push(CARN(t) + "陷在" + TERRAIN.mud.name + "×" + P.mudCar);
@@ -610,7 +639,7 @@ input[type=checkbox]{width:22px;height:22px}
     const ord = { B: ordB, R: ordR };
     const occ = {};
     for (const id of IDS) if (U[id].alive) occ[key(U[id].x, U[id].y)] = id;
-    const intent = {}, chase = {}, stayHead = {}, counter = {}, sham = {}, log = { round: S.round, battles: [], moves: [], notes: [], orders: {} };
+    const intent = {}, chase = {}, stayHead = {}, counter = {}, sham = {}, log = { round: S.round, battles: [], moves: [], notes: [], orders: {}, ...stormOn(S) ? { storm: true } : {} };
     // 這一回合開始時，哪些敵軍是對方看不到的；上一次被看到的位置
     const fog = fogOn(S), hid0 = { B: {}, R: {} }, seen0 = fog ? clone(S.seen || { B: {}, R: {} }) : null;
     if (fog) for (const side of ["B", "R"]) for (const id of IDS) hid0[side][id] = hiddenFrom(S, side, U[id]);
@@ -707,6 +736,7 @@ input[type=checkbox]{width:22px;height:22px}
           log.orders[u.id].plan = u.plan;
         }
         let it = { t: "hold" };
+        let keepBack = false;
         const go = (d, keep, canAtk, feint) => {
           const x = u.x + d[0], y = u.y + d[1];
           if (!keep) u.face = d;
@@ -722,6 +752,9 @@ input[type=checkbox]{width:22px;height:22px}
           const o2 = occ[key(x, y)], foe = o2 && foeAt(x, y, side);
           if (!o2) it = { t: "move", x, y, feint: !!feint };
           else if (foe && canAtk) it = { t: "atk", tg: foe };
+          else if (foe) log.notes.push({ t: "foeblock", id: u.id, x, y });
+          // 跟進：那一點是友軍，它這一回合也走開了，就接著走進去（它沒走開就留在原地）。後退、脫離僵持不跟進
+          else if (P.follow !== false && k === "adv" && !feint && !u.eng && !keepBack && !U[o2].eng) it = { t: "move", x, y, follow: o2 };
         };
         const en = u.eng && U[u.eng] && U[u.eng].alive ? u.eng : null;
         if (en) {
@@ -745,7 +778,10 @@ input[type=checkbox]{width:22px;height:22px}
           const b2 = back(u.face);
           if (foeAt(u.x + b2[0], u.y + b2[1], side)) go(b2, false, true);
         }
-        else if (k === "back") go(back(u.face), true, false, !u.dis);
+        else if (k === "back") {
+          keepBack = true;
+          go(back(u.face), true, false, !u.dis);
+        }
         else if (k === "diagL") {
           const l = left(u.face);
           go([u.face[0] + l[0], u.face[1] + l[1]], true, false);
@@ -753,9 +789,11 @@ input[type=checkbox]{width:22px;height:22px}
           const r = right(u.face);
           go([u.face[0] + r[0], u.face[1] + r[1]], true, false);
         } else if (k === "backL") {
+          keepBack = true;
           const l = left(u.face), b = back(u.face);
           go([b[0] + l[0], b[1] + l[1]], true, false);
         } else if (k === "backR") {
+          keepBack = true;
           const r = right(u.face), b = back(u.face);
           go([b[0] + r[0], b[1] + r[1]], true, false);
         }
@@ -805,6 +843,16 @@ input[type=checkbox]{width:22px;height:22px}
     const addLoss = (id, v) => {
       loss[id] = (loss[id] || 0) + v;
     };
+    // 僵持中往後脫離：對手沒有一起走開，就趁它轉身追打一下（牽制）
+    if (MB && P.disHit) for (const id of IDS) {
+      const u = U[id], it = intent[id], p = u.eng && U[u.eng];
+      if (!u.alive || !p || !p.alive || !it || it.t !== "move" && it.t !== "meet") continue;
+      const pit = intent[p.id];
+      // 對手自己也走開、或這一回合本來就要猛攻（照常交戰）：不另外追打
+      if (pit && (pit.t === "move" || pit.t === "meet" || pit.t === "atk")) continue;
+      addLoss(id, P.disHit);
+      log.notes.push({ t: "dishit", id, by: p.id });
+    }
     for (const m of meetings) {
       const A = U[m.a], B = U[m.b];
       const at = [m.x, m.y], ab = atkBase(A, B, true, S, at), bd = defPow(B, true, S), ba = atkBase(B, A, true, S, at), ad = defPow(A, true, S);
@@ -910,8 +958,13 @@ input[type=checkbox]{width:22px;height:22px}
       const rec = { type: "attack", atk, def: t, defPow: d.p, defF: d.f, ratio: r, vsDis: !!T.dis };
       // 被咬住的一軍又挨了別軍的打：戰報要說得出「牽制＋側擊」
       if (T.eng && U[T.eng] && U[T.eng].alive) rec.pinned = T.eng;
-      const decisive = atk.some((a) => a.mult > 1);
+      const rally = P.campRally && byCamp(S, T) && atk.some((a) => a.mult > 1), decisive = atk.some((a) => a.mult > 1) && !rally;
+      if (rally) rec.rally = true;
       rec.result = outcome(r, atk, T, addLoss, dead, retreat, U, decisive);
+      if (P.campDis && T.camp && ["repulse", "rout", "even"].includes(rec.result)) {
+        rec.campDis = as.slice();
+        for (const a of as) newDis[a] = 1;
+      }
       // 互攻：打贏的一方也挨了對方那一下
       const cn = counter[t];
       if (cn && ["push", "half", "destroy"].includes(rec.result) && as.includes(cn.to)) {
@@ -935,9 +988,10 @@ input[type=checkbox]{width:22px;height:22px}
         log.notes.push({ t: "destroyed", id });
       }
     }
-    for (const id of IDS) {
+    const moved = {};
+    for (let pass = 0; pass < 3; pass++) for (const id of IDS) {
       const u = U[id];
-      if (!u.alive || retreat[id]) continue;
+      if (!u.alive || retreat[id] || moved[id]) continue;
       const it = intent[id];
       let to = null;
       if (it && it.t === "move") to = it;
@@ -946,7 +1000,8 @@ input[type=checkbox]{width:22px;height:22px}
       // 僵持：對手已經先進到那一點，這一軍也跟著進去
       if (to && (!at2 || to.with && at2 === to.with && U[at2].x === to.x && U[at2].y === to.y)) {
         vacate(u);
-        log.moves.push({ id, from: [u.x, u.y], to: [to.x, to.y] });
+        moved[id] = 1;
+        log.moves.push({ id, from: [u.x, u.y], to: [to.x, to.y], ...it && it.follow ? { follow: it.follow } : {} });
         u.x = to.x;
         u.y = to.y;
         occ[key(u.x, u.y)] = id;
@@ -1109,6 +1164,23 @@ input[type=checkbox]{width:22px;height:22px}
         return u.alive && Math.abs(u.x - dmAt[0]) + Math.abs(u.y - dmAt[1]) <= 1;
       })) S.dam = { ...S.dam, know: { ...S.dam.know, [side]: true } };
     }
+    // 車營弓弩：結營、沒被打退的兵車，每回合結束時射傷四周相鄰的敵軍（段漢中頁 75、78）
+    if (P.campShot) for (const id of IDS) {
+      const c = U[id];
+      if (!c.alive || !c.camp || c.x !== pre[id].x || c.y !== pre[id].y) continue;
+      for (const d of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const e = IDS.map((j) => U[j]).find((v) => v.alive && v.side !== c.side && v.x === c.x + d[0] && v.y === c.y + d[1]);
+        if (!e) continue;
+        e.str = Math.max(0, Math.round((e.str - P.campShot) * 100) / 100);
+        log.notes.push({ t: "shot", id: c.id, tg: e.id });
+        if (e.str <= 0) {
+          e.alive = false;
+          e.str = 0;
+          vacate(e);
+          log.notes.push({ t: "destroyed", id: e.id });
+        }
+      }
+    }
     // 一方被打退、被擊潰或自己脫離，僵持就解除
     for (const id of IDS) {
       const u = U[id];
@@ -1124,6 +1196,7 @@ input[type=checkbox]{width:22px;height:22px}
       if (u.alive && was && (u.x !== pre[id].x || u.y !== pre[id].y) && terrAt(S, u.x, u.y) !== "ford") u.wet = true;
       else delete u.wet;
     }
+    for (const id of IDS) if (U[id].camp && (!U[id].alive || U[id].x !== pre[id].x || U[id].y !== pre[id].y)) U[id].camp = false;
     for (const side of ["B", "R"]) S.lost[side] = ["L", "M", "R"].filter((n) => !U[side + n].alive).length;
     const total = (s) => ["L", "M", "R"].reduce((a, n) => a + U[s + n].str, 0);
     if (S.lost.B >= 2 || S.lost.R >= 2) {
@@ -1256,6 +1329,7 @@ input[type=checkbox]{width:22px;height:22px}
       const o = occ[key(x, y)];
       const foe = o && IDS.find((i) => S.units[i].alive && S.units[i].side !== u.side && S.units[i].x === x && S.units[i].y === y);
       if (!o) out.push({ k, t: "move", x, y, feint: k === "back" && !u.dis && !en, ...en ? { eng: true } : {} });
+      else if (!foe && !en && P.follow !== false && k === "adv" && !S.units[o].eng) out.push({ k, t: "move", x, y, follow: o });
       else if (foe && canAtk) out.push({ k, t: "atk", x, y, tg: foe, dir: dirName({ x: u.x, y: u.y }, S.units[foe]), hook: S.units[foe].form === "鉤" });
     };
     if (en) {
@@ -1326,7 +1400,7 @@ input[type=checkbox]{width:22px;height:22px}
         ...piling(u) ? { piling: true } : {}
       };
     }
-    return { round: S.round, maxRounds: S.maxRounds, units, flank: S.flank, lost: S.lost, hui: S.hui, over: S.over, map: mapView(S.map, damKnows(S, side)) || null, cmd: S.cmd || "flag", gen: S.gen ? S.gen[side] : null, ...S.dam ? { dam: damView(S, side) } : {}, ...ghosts.length ? { ghosts } : {}, ...sightOf(S) && !S.over ? { vis: visCells(S, side) } : {} };
+    return { round: S.round, storm: stormLvl(S), maxRounds: S.maxRounds, units, flank: S.flank, lost: S.lost, hui: S.hui, over: S.over, map: mapView(S.map, damKnows(S, side)) || null, cmd: S.cmd || "flag", gen: S.gen ? S.gen[side] : null, ...S.dam ? { dam: damView(S, side) } : {}, ...ghosts.length ? { ghosts } : {}, ...sightOf(S) && !S.over ? { vis: visCells(S, side) } : {} };
   }
   function pubView(S, reveal) {
     const units = {};
@@ -1340,7 +1414,7 @@ input[type=checkbox]{width:22px;height:22px}
       }
       units[id] = { id, side: u.side, nm: u.nm, x: u.x, y: u.y, face: u.face, alive: u.alive, dis: u.dis, wet: !!u.wet, eng: u.eng || null, from: u.from || null, type: null, form: null, str: null };
     }
-    return { round: S.round, maxRounds: S.maxRounds, units, flank: S.flank, lost: S.lost, hui: S.hui, over: S.over, map: mapView(S.map, !S.dam || !S.dam.know || !!S.over) || null, cmd: S.cmd || "flag", ...S.dam ? { dam: !S.dam.know || S.over ? S.dam : S.dam.up ? { up: false, prog: 0 } : (({ prog, who, know, ...r }) => r)(S.dam) } : {} };
+    return { round: S.round, storm: stormLvl(S), maxRounds: S.maxRounds, units, flank: S.flank, lost: S.lost, hui: S.hui, over: S.over, map: mapView(S.map, !S.dam || !S.dam.know || !!S.over) || null, cmd: S.cmd || "flag", ...S.dam ? { dam: !S.dam.know || S.over ? S.dam : S.dam.up ? { up: false, prog: 0 } : (({ prog, who, know, ...r }) => r)(S.dam) } : {} };
   }
   function validSetup(s) {
     if (!s || !["L", "M", "R"].includes(s.car) || !s.inf) return false;
@@ -1692,6 +1766,7 @@ input[type=checkbox]{width:22px;height:22px}
     }
     for (const n of log.notes) if ((n.t === "build" || n.t === "dammed") && pre[n.id]) badges.push({ x: pre[n.id].x, y: pre[n.id].y, below: true, text: n.t === "build" ? `囊沙壅水 ${n.n}／${n.of}` : "堰築成了", col: "#7a5320" });
     if (log.notes.some((n) => n.t === "low")) badges.push({ x: 2, y: rvRow(base.map, 2), text: "河水變淺了", col: "#2c5f86" });
+    for (const n of log.notes) if (n.t === "dishit" && pre[n.id]) badges.push({ x: pre[n.id].x, y: pre[n.id].y, below: true, text: "脫離・被追打 −" + P.disHit, col: OR });
     for (const n of log.notes) if (n.t === "lured") {
       const f = log.moves.find((m) => m.id === n.by), g = geom(base.flip), fUp = f ? g.py(f.to[1]) < g.py(n.y) : true;
       badges.push({ x: n.x, y: n.y, below: fUp, text: "撲空・陣亂", col: OR });
@@ -1790,25 +1865,92 @@ input[type=checkbox]{width:22px;height:22px}
     host.appendChild(over);
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    const scene = new T.Scene(), HORIZON = MB ? 0xe8d8b6 : 0xe6e0cc;
+    const scene = new T.Scene(), HORIZON = MB ? 0xdfc69c : 0xe6e0cc;
     scene.background = new T.Color(HORIZON);
     scene.fog = new T.Fog(HORIZON, 150, 520);
+    let skyMat = null, STM = null, sunSpr = null;
+    // 漠北的太陽：從西方偏南低低照過來（光的方向 SUNL）；畫在天上的日輪再低一點（SUNV）
+    const SUNL = new T.Vector3(-100, 58, 22), SUNV = new T.Vector3(-0.97 * Math.cos(0.2), Math.sin(0.2), 0.22 * Math.cos(0.2)).normalize();
+    const horC = new T.Color(HORIZON), stormC = new T.Color(0xc79a5e), skyStorm = new T.Color(0.86, 0.68, 0.46), WHITE = new T.Color(1, 1, 1);
     const camera = new T.PerspectiveCamera(42, 1, 1, 1500);
     {
-      const g = new T.SphereGeometry(600, 24, 14), p = g.attributes.position, cols = [], top = new T.Color(0x8fb3c4), hor = new T.Color(HORIZON), low = new T.Color(0xcfc6a6), c = new T.Color();
+      const g = new T.SphereGeometry(600, MB ? 48 : 24, MB ? 24 : 14), p = g.attributes.position, cols = [], top = new T.Color(MB ? 0x6f8ead : 0x8fb3c4), hor = new T.Color(HORIZON), low = new T.Color(0xcfc6a6), c = new T.Color(), glow = new T.Color(0xf4b56e), v3 = new T.Vector3();
       for (let i = 0; i < p.count; i++) {
         const y = p.getY(i) / 600;
-        if (y >= 0) c.copy(hor).lerp(top, Math.pow(y, 0.8));
+        if (y >= 0) c.copy(hor).lerp(top, Math.pow(y, MB ? 0.62 : 0.8));
         else c.copy(hor).lerp(low, Math.min(1, -y * 3));
+        if (MB) {
+          // 太陽那一側：越靠近太陽、越靠近地平線，越橘越亮
+          v3.set(p.getX(i), p.getY(i), p.getZ(i)).normalize();
+          const sd = Math.max(0, v3.dot(SUNV)), hz = 1 - Math.min(1, Math.abs(y) * 2.2);
+          c.lerp(glow, Math.min(0.75, Math.pow(sd, 6) * 0.8 + Math.pow(sd, 2) * 0.18 * hz));
+        }
         cols.push(c.r, c.g, c.b);
       }
       g.setAttribute("color", new T.Float32BufferAttribute(cols, 3));
-      scene.add(new T.Mesh(g, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false })));
+      skyMat = new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false, depthTest: false });
+      const skyM = new T.Mesh(g, skyMat);
+      skyM.renderOrder = -10;
+      skyM.userData.ns = 1;
+      scene.add(skyM);
+      if (MB) {
+        // 落日：低低掛在西邊的山上，一圈暖光；起大風時變成一團昏紅
+        const c2 = document.createElement("canvas");
+        c2.width = c2.height = 256;
+        const x2 = c2.getContext("2d"), gr = x2.createRadialGradient(128, 128, 0, 128, 128, 128);
+        gr.addColorStop(0, "rgba(255,252,236,1)");
+        gr.addColorStop(0.075, "rgba(255,246,220,1)");
+        gr.addColorStop(0.11, "rgba(255,214,150,0.62)");
+        gr.addColorStop(0.3, "rgba(255,190,120,0.22)");
+        gr.addColorStop(1, "rgba(255,180,110,0)");
+        x2.fillStyle = gr;
+        x2.fillRect(0, 0, 256, 256);
+        sunSpr = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c2), transparent: true, depthWrite: false, fog: false }));
+        sunSpr.position.copy(SUNV).multiplyScalar(560);
+        sunSpr.scale.set(300, 300, 1);
+        sunSpr.renderOrder = -9;
+        scene.add(sunSpr);
+      }
     }
-    scene.add(new T.HemisphereLight(16770756, 6967360, 0.85));
-    const sun = new T.DirectionalLight(16764824, 0.95);
-    sun.position.set(-30, 45, 22);
+    const SUNI = MB ? 1.2 : 0.95, HEMII = MB ? 0.64 : 0.85;
+    const hemi = MB ? new T.HemisphereLight(0xd3dbe6, 0x7c5a34, HEMII) : new T.HemisphereLight(16770756, 6967360, 0.85);
+    scene.add(hemi);
+    const sun = new T.DirectionalLight(MB ? 0xffd8a2 : 16764824, SUNI);
+    if (MB) {
+      // 斜陽：影子拉得長長的，人馬、車、沙丘一面亮一面暗
+      sun.position.copy(SUNL);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = T.PCFSoftShadowMap;
+      sun.castShadow = true;
+      const lo = /iPad|iPhone|Android/.test(navigator.userAgent) && (window.devicePixelRatio || 1) > 2;
+      sun.shadow.mapSize.set(lo ? 1024 : 2048, lo ? 1024 : 2048);
+      const sc2 = sun.shadow.camera;
+      sc2.left = -165;
+      sc2.right = 165;
+      sc2.top = 165;
+      sc2.bottom = -165;
+      sc2.near = 20;
+      sc2.far = 420;
+      sun.shadow.bias = -6e-4;
+      sun.shadow.normalBias = 0.4;
+      scene.add(sun.target);
+    } else sun.position.set(-30, 45, 22);
     scene.add(sun);
+    // 影子：不透明的東西都投影、受影；天空、遠山、沙丘、地面的標示不投影
+    let shT = 0;
+    const markSh = (o) => {
+      if (!o.isMesh || o.userData.shd) return;
+      o.userData.shd = 1;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material, op = !!m && !m.transparent && !o.userData.ns;
+      o.castShadow = op;
+      o.receiveShadow = op || !!o.userData.rx;
+    };
+    if (MB) {
+      // 四角壓暗一點，像老照片、也把視線收到戰場中間
+      const vg = document.createElement("div");
+      vg.style.cssText = "position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 52%,rgba(64,36,10,.3) 100%)";
+      host.insertBefore(vg, over);
+    }
     const rand = (a, b) => a + Math.random() * (b - a);
     const lam = {}, LAM = (c) => lam[c] || (lam[c] = new T.MeshLambertMaterial({ color: c }));
     const BOX = new T.BoxGeometry(1, 1, 1);
@@ -1854,7 +1996,18 @@ input[type=checkbox]{width:22px;height:22px}
     }
     const VCMAT = new T.MeshLambertMaterial({ vertexColors: true });
     // ===== 畫風：青綠山水。紙色的天、石青石綠的遠山、赭綠的地、青碧的水 =====
-    const GROUND = MB ? "#b89a66" : "#5f653d", GROUNDH = MB ? 0xb89a66 : 0x5f653d;
+    const GROUND = MB ? "#bd9e6a" : "#5f653d", GROUNDH = MB ? 0xbd9e6a : 0x5f653d;
+    // 沙丘的高度：戰場和兩邊大營（中間一塊長方形）是平的，出了這塊地，沙丘一道一道隆起，越遠越高
+    const duneH = !MB ? () => 0 : (x, z) => {
+      const d = Math.max(Math.abs(x) - 102, Math.abs(z) - 172);
+      if (d <= 0) return 0;
+      const q = Math.min(1, d / 120), m = q * q * (3 - 2 * q);
+      const u = x * 0.82 - z * 0.57, v = x * 0.57 + z * 0.82;
+      const w = Math.sin(u * 0.03 + Math.sin(v * 0.012) * 2.3 + Math.sin(x * 7e-3 - z * 5e-3) * 1.6);
+      const crest = Math.pow((w + 1) / 2, 2.4), big = 0.6 + 0.4 * Math.sin(x * 6.1e-3 + 1.3) * Math.sin(z * 4.9e-3 - 0.4);
+      const ramp = Math.max(0, Math.min(1, (Math.hypot(x, z) - 150) / 330));
+      return m * (1 + crest * (7 + 28 * ramp) * big + ramp * 7);
+    };
     let sd0 = 20261207;
     const srand = (a, b) => a + (sd0 = sd0 * 16807 % 2147483647) / 2147483647 * (b - a);
     const canvasOf = (w, h) => {
@@ -1869,9 +2022,11 @@ input[type=checkbox]{width:22px;height:22px}
       t.repeat.set(210, 210);
       const g = new T.Mesh(new T.PlaneGeometry(1900, 1900), new T.MeshLambertMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
       g.rotation.x = -Math.PI / 2;
+      g.userData.ns = 1;
+      g.userData.rx = 1;
       scene.add(g);
       const [c, x] = canvasOf(1024, 1024);
-      const PAL = MB ? ["#c4a66f", "#b3945f", "#cdb27c", "#a88c58", "#bfa26b", "#d2b985", "#ad905c", "#c7ab74"] : ["#55663a", "#4c5d32", "#736845", "#7b704e", "#5a683a", "#6b623e", "#4f5e39", "#627040"];
+      const PAL = MB ? ["#c9ab78", "#b4966a", "#d6bf90", "#a88d62", "#c3a676", "#dcc69c", "#ae946a", "#cdb385", "#a3876a"] : ["#55663a", "#4c5d32", "#736845", "#7b704e", "#5a683a", "#6b623e", "#4f5e39", "#627040"];
       for (let i = 0; i < 620; i++) {
         const a = srand(0, TAU), r = Math.sqrt(srand(0, 1)) * 480, px = 512 + Math.cos(a) * r, py = 512 + Math.sin(a) * r, rad = srand(16, 64), fade = 1 - Math.pow(r / 480, 3);
         const gr = x.createRadialGradient(0, 0, 0, 0, 0, rad), col = PAL[i % PAL.length];
@@ -1921,12 +2076,97 @@ input[type=checkbox]{width:22px;height:22px}
         x.lineTo(px + L, py + srand(-2, 2));
         x.stroke();
       }
+      if (MB) {
+        // 風紋：沙面上一道道細細的波紋，順著風的方向排；再點幾片被風吹亮的沙
+        for (let i = 0; i < 2600; i++) {
+          const a = srand(0, TAU), r = Math.sqrt(srand(0, 1)) * 495, px = 512 + Math.cos(a) * r, py = 512 + Math.sin(a) * r, L = srand(6, 22), fade = 1 - Math.pow(r / 495, 3);
+          x.save();
+          x.translate(px, py);
+          x.rotate(-0.58 + srand(-0.1, 0.1));
+          x.globalAlpha = 0.2 * fade;
+          x.strokeStyle = i % 2 ? "#7d5c34" : "#fff2d2";
+          x.lineWidth = srand(0.6, 1.2);
+          x.beginPath();
+          x.moveTo(-L / 2, 0);
+          x.quadraticCurveTo(0, srand(-2.2, 2.2), L / 2, 0);
+          x.stroke();
+          x.restore();
+        }
+      }
       const pt = new T.CanvasTexture(c);
+      if (MB) pt.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       const pm = new T.Mesh(new T.PlaneGeometry(640, 640), new T.MeshLambertMaterial({ map: pt, transparent: true, depthWrite: false }));
+      pm.userData.rx = 1;
       pm.rotation.x = -Math.PI / 2;
       pm.position.y = 0.02;
       pm.renderOrder = 1;
       scene.add(pm);
+    }
+    const smokes = [];
+    if (MB) {
+      // 沙丘：一圈極座標網格，越往外越疏；高度照 duneH，戰場那塊平地沉到地面下
+      const NA = 260, NR = 84, pos = [], col = [], uv = [], idx = [], cLo = new T.Color(0xae8756), cHi = new T.Color(0xe6cd9a), cM = new T.Color();
+      for (let j = 0; j < NR; j++) {
+        const r = 112 + 610 * Math.pow(j / (NR - 1), 1.8);
+        for (let i = 0; i <= NA; i++) {
+          const a = i / NA * TAU, x = Math.cos(a) * r, z = Math.sin(a) * r, h = duneH(x, z);
+          pos.push(x, h - 0.35, z);
+          const n = Math.sin(x * 0.05 + z * 0.031) * 0.5 + 0.5;
+          cM.copy(cLo).lerp(cHi, Math.min(1, h / 34 * 0.85 + n * 0.22));
+          col.push(cM.r, cM.g, cM.b);
+          uv.push(x / 22, z / 22);
+        }
+      }
+      for (let j = 0; j < NR - 1; j++) for (let i = 0; i < NA; i++) {
+        const a = j * (NA + 1) + i, b = a + 1, c = a + NA + 1, d = c + 1;
+        idx.push(a, b, c, b, d, c);
+      }
+      const gd = new T.BufferGeometry();
+      gd.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+      gd.setAttribute("color", new T.Float32BufferAttribute(col, 3));
+      gd.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+      gd.setIndex(idx);
+      gd.computeVertexNormals();
+      // 沙丘上的風紋貼圖：幾乎全白，只有細細的明暗波紋
+      const [c, x] = canvasOf(128, 128);
+      x.fillStyle = "#ffffff";
+      x.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 26; i++) {
+        const y0 = i * 4.92 + srand(-1, 1);
+        for (const [dy, cl] of [[0, "rgba(120,86,46,0.22)"], [1.3, "rgba(255,248,230,0.5)"]]) {
+          x.strokeStyle = cl;
+          x.lineWidth = 1;
+          x.beginPath();
+          for (let k = 0; k <= 128; k += 4) x.lineTo(k, y0 + dy + Math.sin(k / 128 * TAU * 2 + i) * 1.6);
+          x.stroke();
+        }
+      }
+      const rt = new T.CanvasTexture(c);
+      rt.wrapS = rt.wrapT = T.RepeatWrapping;
+      rt.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const dm = new T.Mesh(gd, new T.MeshLambertMaterial({ vertexColors: true, map: rt }));
+      dm.userData.ns = 1;
+      dm.userData.rx = 1;
+      scene.add(dm);
+      // 烽燧：遠處沙丘上的幾座土墩，各冒一縷直直的煙（大漠孤煙直）
+      const [c2, x2] = canvasOf(64, 64), g2 = x2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g2.addColorStop(0, "rgba(255,255,255,0.9)");
+      g2.addColorStop(0.5, "rgba(255,255,255,0.35)");
+      g2.addColorStop(1, "rgba(255,255,255,0)");
+      x2.fillStyle = g2;
+      x2.fillRect(0, 0, 64, 64);
+      const st = new T.CanvasTexture(c2);
+      for (const [bx, bz] of [[-170, -270], [205, -335], [-345, -45], [330, 150], [-120, 330]]) {
+        const by = duneH(bx, bz);
+        block(7, 12, 7, 0x9a7a52, bx, by + 4.5, bz);
+        block(8.6, 1.2, 8.6, 0x7d6242, bx, by + 11, bz);
+        block(3.2, 2.2, 3.2, 0x5e4630, bx, by + 12.6, bz);
+        for (let i = 0; i < 18; i++) {
+          const m = new T.SpriteMaterial({ map: st, color: 0xebe4d6, transparent: true, depthWrite: false, opacity: 0 }), s = new T.Sprite(m);
+          scene.add(s);
+          smokes.push({ s, m, x: bx, y: by + 14, z: bz, ph: i / 18 });
+        }
+      }
     }
     // 把一堆三角形（位置＋顏色）變成一個物件；每一面自己算法線，看起來是一塊一塊的石面
     const geoOf = (L) => {
@@ -1971,17 +2211,52 @@ input[type=checkbox]{width:22px;height:22px}
           if (srand(0, 1) < 0.65) spire(L, x + srand(-1, 1) * w * 0.8, z + srand(-1, 1) * w * 0.8, w * 0.62, h * srand(0.45, 0.8), srand(0.6, 1.2), 6, 3, c0, c1, -3);
         }
       };
-      // 大漠（出塞）：遠山是褐灰色的石山，沒有青綠
-      ringM(32, 500, 570, 120, 230, 55, 95, MB ? 0xbcae92 : 0x7f968f, MB ? 0xa39a8e : 0x6a8a9c, 70);
-      ringM(30, 395, 460, 75, 150, 45, 80, MB ? 0xab9776 : 0x6a8670, MB ? 0x857868 : 0x3f7482, 58);
-      ringM(26, 300, 350, 36, 78, 36, 60, MB ? 0xa48858 : 0x6f7848, MB ? 0x8c7250 : 0x3f7a56, 48);
+      // 大漠（出塞）：陰山。四重連綿的山脊，越遠越高、越淡、越帶青灰，一重一重隱進沙塵裡
+      if (MB) {
+        const nz = (a, s) => Math.sin(a * 3 + s) * 0.46 + Math.sin(a * 7.3 + s * 2.1) * 0.27 + Math.sin(a * 17.9 + s * 0.7) * 0.15 + Math.sin(a * 43 + s * 3.3) * 0.08 + Math.sin(a * 97 + s * 5.1) * 0.04;
+        const LAY = [[392, 30, 118, 0xa88660, 0x86705a, 5.7, 1.05], [486, 70, 190, 0x9c8a78, 0x787484, 1.3, 1.1], [590, 110, 236, 0xbcb0a0, 0xa6a6b6, 8.2, 1.2]];
+        const cs = new T.Color(), ce = new T.Color(), cq = new T.Color();
+        for (const [r, h0, h1, cBot, cTop, s, wk] of LAY) {
+          const N = 300, col = [];
+          for (let i = 0; i <= N; i++) {
+            const a = i / N * TAU, n = nz(a, s), pk = Math.pow(Math.max(0, Math.sin(a * 6 + s * 1.7)), 10) * 0.7 + Math.pow(Math.max(0, Math.sin(a * 11 + s * 0.6)), 16) * 0.35;
+            const h = h0 + (h1 - h0) * Math.min(1.15, Math.max(0, 0.5 + 0.6 * n + pk)), rr0 = r + 8 * Math.sin(a * 5 + s), w = (h0 + h1) * 0.5 * wk * (0.85 + 0.3 * (0.5 + 0.5 * Math.sin(a * 2.3 + s)));
+            col.push([Math.cos(a), Math.sin(a), rr0, h, w, srand(0.5, 0.66), srand(0.84, 0.96)]);
+          }
+          cs.set(cBot);
+          ce.set(cTop);
+          for (let i = 0; i < N; i++) {
+            const A = col[i], B = col[i + 1];
+            // 山腳 → 山腰 → 次稜 → 主稜 → 背坡
+            const P = (C, j) => {
+              const [cx, sz, r0, h, w, m1, m2] = C;
+              const rad = [r0, r0 + w * 0.42, r0 + w * 0.78, r0 + w, r0 + w * 1.9][j], y = [-6, h * m1, h * m2, h, -6][j];
+              return [cx * rad, y, sz * rad];
+            };
+            for (let j = 0; j < 4; j++) {
+              const a0 = P(A, j), a1 = P(A, j + 1), b0 = P(B, j), b1 = P(B, j + 1), sh = 0.95 + 0.07 * Math.sin(i * 0.23 + s) + srand(-0.025, 0.025), strata = j === 1 ? 0.93 : 1;
+              for (const q of [a0, b1, b0, a0, a1, b1]) {
+                L.pos.push(q[0], q[1], q[2]);
+                cq.copy(cs).lerp(ce, Math.min(1, Math.max(0, q[1] / (h1 * 0.9)))).multiplyScalar(sh * strata);
+                L.col.push(cq.r, cq.g, cq.b);
+              }
+            }
+          }
+        }
+      } else {
+      ringM(32, 500, 570, 120, 230, 55, 95, 0x7f968f, 0x6a8a9c, 70);
+      ringM(30, 395, 460, 75, 150, 45, 80, 0x6a8670, 0x3f7482, 58);
+      ringM(26, 300, 350, 36, 78, 36, 60, 0x6f7848, 0x3f7a56, 48);
+      }
       // 兩軍背後各一道近山，預設的視角就看得到山影
-      for (const zs of [-1, 1]) for (let i = 0; i < 13; i++) {
+      for (const zs of MB ? [] : [-1, 1]) for (let i = 0; i < 13; i++) {
         const x = -270 + i * 45 + srand(-12, 12), z = zs * srand(196, 246), h = srand(30, 62), w = srand(26, 44);
         spire(L, x, z, w, h, srand(0.6, 1.3), 7, 4, MB ? 0xa08456 : 0x687246, MB ? i % 3 ? 0x8a7050 : 0x7a6a5a : i % 3 ? 0x3f7a56 : 0x3f7486, -3);
         if (i % 2) spire(L, x + srand(-20, 20), z + zs * srand(8, 26), w * 0.7, h * srand(0.5, 0.75), srand(0.6, 1.1), 6, 3, MB ? 0xa08456 : 0x687246, MB ? 0x947a52 : 0x4a8460, -3);
       }
-      scene.add(new T.Mesh(geoOf(L), VCMAT));
+      const mtn = new T.Mesh(geoOf(L), VCMAT);
+      mtn.userData.ns = 1;
+      scene.add(mtn);
     }
     // 山腰的雲霧：幾片橫長的白霧，慢慢地飄
     const mists = [], birds = [];
@@ -1998,11 +2273,11 @@ input[type=checkbox]{width:22px;height:22px}
       x.fillStyle = g;
       x.fillRect(0, -100, 256, 264);
       x.restore();
-      const mt = new T.CanvasTexture(c), mm = new T.SpriteMaterial({ map: mt, transparent: true, opacity: 0.8, depthWrite: false, fog: false });
-      for (let i = 0; i < 22; i++) {
-        const a = i / 22 * TAU + srand(-0.1, 0.1), r = srand(290, 470), s = new T.Sprite(mm);
-        s.scale.set(srand(150, 260), srand(26, 44), 1);
-        s.position.set(Math.cos(a) * r, srand(10, 42), Math.sin(a) * r);
+      const mt = new T.CanvasTexture(c), mm = new T.SpriteMaterial({ map: mt, transparent: true, opacity: MB ? 0.62 : 0.8, depthWrite: false, fog: false, color: MB ? 0xf2dcb4 : 0xffffff });
+      for (let i = 0, NM = MB ? 34 : 22; i < NM; i++) {
+        const a = i / NM * TAU + srand(-0.1, 0.1), r = MB ? [360, 445, 540][i % 3] + srand(-20, 20) : srand(290, 470), s = new T.Sprite(mm);
+        s.scale.set(srand(150, 260) * (MB ? 1.5 : 1), srand(26, 44) * (MB ? 1.2 : 1), 1);
+        s.position.set(Math.cos(a) * r, MB ? srand(14, 36) + (i % 3) * 22 : srand(10, 42), Math.sin(a) * r);
         scene.add(s);
         mists.push({ m: s, x: s.position.x, ph: srand(0, 6) });
       }
@@ -2021,7 +2296,7 @@ input[type=checkbox]{width:22px;height:22px}
         r2.scale.x = -1;
         scene.add(g2);
         const row = Math.ceil(i / 2), sg = i % 2 ? 1 : -1;
-        birds.push({ m: g2, l, rr: r2, a: 0.6 - row * 0.016, r: 265 + sg * row * 4, y: 58 - row, w: 0.04 });
+        birds.push({ m: g2, l, rr: r2, a: 0.6 - row * 0.016, r: (MB ? 420 : 265) + sg * row * 4, y: (MB ? 120 : 58) - row, w: 0.04 });
       }
     }
     // ===== 水面、河岸用的材質（整個場景共用，換地圖時不重做） =====
@@ -2119,10 +2394,14 @@ input[type=checkbox]{width:22px;height:22px}
     // 胡楊：大漠裡零星的樹，樹幹粗短、樹冠黃
     function poplar(SL, x, y, z, s, rnd) {
       const th = 2.6 * s, lean = rnd(-0.25, 0.25);
-      SL.push([new T.CylinderGeometry(0.22 * s, 0.4 * s, th, 5).rotateZ(lean).translate(x, y + th / 2, z), 0x6b5236]);
-      [[1.9, 1.3, 2.3], [1.4, 1.1, 3.2], [0.9, 0.9, 3.9]].forEach(([r, h, yy], i) => {
-        SL.push([new T.BoxGeometry(r * 2 * s, h * s, r * 1.6 * s).rotateY(rnd(0, 1.5)).translate(x + lean * yy * s * 0.6 + rnd(-0.3, 0.3) * s, y + yy * s, z + rnd(-0.3, 0.3) * s), i % 2 ? 0xc9a23a : 0xd6b34a]);
-      });
+      SL.push([new T.CylinderGeometry(0.2 * s, 0.42 * s, th, 6).rotateZ(lean).translate(x, y + th / 2, z), 0x5e4630]);
+      SL.push([new T.CylinderGeometry(0.08 * s, 0.14 * s, 1.6 * s, 5).rotateZ(lean - 0.9).translate(x + lean * th * 0.5 + 0.6 * s, y + th * 0.82, z), 0x5e4630]);
+      SL.push([new T.CylinderGeometry(0.08 * s, 0.14 * s, 1.4 * s, 5).rotateZ(lean + 0.8).translate(x + lean * th * 0.5 - 0.55 * s, y + th * 0.78, z + 0.2 * s), 0x5e4630]);
+      // 樹冠：幾團歪歪的金黃、橄欖色，像深秋的胡楊
+      for (let i = 0; i < 6; i++) {
+        const r = rnd(0.8, 1.35) * s, yy = rnd(2.6, 4.1);
+        SL.push([new T.IcosahedronGeometry(r, 0).scale(1.25, 0.8, 1.1).rotateY(rnd(0, 3)).translate(x + lean * yy * s * 0.6 + rnd(-1.3, 1.3) * s, y + yy * s, z + rnd(-1.1, 1.1) * s), [0xd2a63e, 0xc28f32, 0xa99446, 0xdcb552][i & 3]]);
+      }
     }
     const k2c = (rnd) => [0x8f7752, 0x7d6646, 0x9c8560][rnd(0, 3) | 0];
     function pine(SL, x, y, z, s, rnd) {
@@ -2401,7 +2680,7 @@ input[type=checkbox]{width:22px;height:22px}
       const inCamp = (x, z, m) => Math.abs(x) < 60 + m && Math.abs(z) > wz(0) + 10 - m && Math.abs(z) < wz(0) + 76 + m;
       const SL = [], HL = { pos: [], col: [] }, knolls = [];
       // 小丘：戰場外面一座一座圓頭的土丘，丘上長松
-      for (let i = 0, tries = 0; i < 20 && tries < 400; tries++) {
+      for (let i = 0, tries = 0; i < (MB ? 0 : 20) && tries < 400; tries++) {
         const a = rr(0, TAU), r = rr(150, 285), x = Math.cos(a) * r, z = Math.sin(a) * r, w = rr(22, 44), h = w * rr(0.28, 0.5);
         if (onBoard(x, z, w + 18) || inCamp(x, z, w) || Math.abs(z) > 170 && Math.abs(x) < 290 || fromRiver(x, z) < w + 14 || knolls.some((k) => Math.hypot(k[0] - x, k[1] - z) < (k[2] + w) * 0.75)) continue;
         spire(HL, x, z, w, h, 0.5, 9, 3, GROUNDH, MB ? i % 3 ? 0xa48a5a : 0x967c50 : i % 3 ? 0x54703a : 0x4a6a48, -0.4, rr);
@@ -2428,19 +2707,19 @@ input[type=checkbox]{width:22px;height:22px}
         }
       });
       // 平地上的松林：三五成群
-      for (let i = 0, tries = 0; i < 34 && tries < 600; tries++) {
+      for (let i = 0, tries = 0; i < (MB ? 22 : 34) && tries < 600; tries++) {
         const x = rr(-300, 300), z = rr(-300, 300);
         if (onBoard(x, z, 22) || inCamp(x, z, 10) || fromRiver(x, z) < 16 || knolls.some((k) => Math.hypot(k[0] - x, k[1] - z) < k[2] + 4)) continue;
         const n = MB ? 1 + (rr(0, 1) * 2 | 0) : 1 + (rr(0, 1) * 4 | 0);
         for (let k = 0; k < n; k++) {
           const px = x + rr(-9, 9), pz = z + rr(-9, 9);
-          if (fromRiver(px, pz) > 10 && !onBoard(px, pz, 14)) tree(SL, px, 0, pz, rr(2, 3.6), rr);
+          if (fromRiver(px, pz) > 10 && !onBoard(px, pz, 14)) tree(SL, px, duneH(px, pz) - 0.3, pz, rr(2, 3.6), rr);
         }
         // 大漠：樹少，多的是沙壟和石堆
         if (MB && rr(0, 1) < 0.7) {
           const rw = rr(3, 7);
-          SL.push([new T.BoxGeometry(rw, rw * rr(0.35, 0.7), rw * rr(0.5, 0.9)).rotateY(rr(0, 3)).translate(x + rr(-6, 6), rw * 0.15, z + rr(-6, 6)), k2c(rr)]);
-          if (rr(0, 1) < 0.5) SL.push([new T.BoxGeometry(rw * 0.6, rw * 0.3, rw * 0.5).rotateY(rr(0, 3)).translate(x + rr(-6, 6), rw * 0.1, z + rr(-6, 6)), k2c(rr)]);
+          SL.push([new T.BoxGeometry(rw, rw * rr(0.35, 0.7), rw * rr(0.5, 0.9)).rotateY(rr(0, 3)).translate(x + rr(-6, 6), rw * 0.15 + duneH(x, z) - 0.4, z + rr(-6, 6)), k2c(rr)]);
+          if (rr(0, 1) < 0.5) SL.push([new T.BoxGeometry(rw * 0.6, rw * 0.3, rw * 0.5).rotateY(rr(0, 3)).translate(x + rr(-6, 6), rw * 0.1 + duneH(x, z) - 0.4, z + rr(-6, 6)), k2c(rr)]);
         }
         i++;
       }
@@ -3781,7 +4060,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const k of Object.keys(cells)) {
         const [cx, cy] = at(k), X = wx(cx), Z = wz(cy), t = cells[k];
         sd = 11 + cx * 131 + cy * 17;   // 每一格自己起一組亂數：水位變了、沙囊築好了，別的格子的石頭不會跟著換位置
-        terrLabels.push({ x: X, z: Z, text: t === "hill" ? `高地・守 ×${P.hillDef}${sightOf({ map }) ? "・看得遠" : ""}` : t === "mud" ? MB ? `沙丘・${CARW} ×${P.mudCar}` : "泥淖" : t === "river" ? flood ? "大水・過不去" : "水深・過不去" : t === "ford" ? low ? `渡口・水淺 攻守 ×${P.lowAtk}` : `渡口・水中攻守 ×${P.fordAtk}` : t === "dam" ? "堰・沙囊壅水" : t === "head" ? (built ? "上游山口・沙囊壅水" : "上游山口") + `・守 ×${P.headDef}` : "樹林・不能進", cls: t });
+        terrLabels.push({ x: X, z: Z, cell: k, text: t === "hill" ? `高地・守 ×${P.hillDef}${sightOf({ map }) ? "・看得遠" : ""}` : t === "mud" ? MB ? `沙丘・兵車／重騎 ×${P.mudCar}` : "泥淖" : t === "river" ? flood ? "大水・過不去" : "水深・過不去" : t === "ford" ? low ? `渡口・水淺 攻守 ×${P.lowAtk}` : `渡口・水中攻守 ×${P.fordAtk}` : t === "dam" ? "堰・沙囊壅水" : t === "head" ? (built ? "上游山口・沙囊壅水" : "上游山口") + `・守 ×${P.headDef}` : "樹林・不能進", cls: t });
         if (t === "head") {
           // 上游山口：河從左邊的山裡彎出來，到這裡只剩一道很窄的水；兩邊是石頭山
           const Dz = RS * 0.72, Ds = Dz * (flood ? 0.5 : 0.24);
@@ -4062,6 +4341,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     let optLabels = [], ghostData = [];
     const ringMat = { move: new T.MeshBasicMaterial({ color: 2002522, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide }), atk: new T.MeshBasicMaterial({ color: 14711552, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }), sel: new T.MeshBasicMaterial({ color: 15906304, transparent: true, opacity: 0.95, depthWrite: false, side: T.DoubleSide }), fill: new T.MeshBasicMaterial({ color: 2002522, transparent: true, opacity: 0.22, depthWrite: false }) };
     function setOpts(opts, sel) {
+      selNow = sel || null;
       while (rings.children.length) {
         const m = rings.children.pop();
         m.geometry.dispose();
@@ -4154,10 +4434,10 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         routeMesh(chaikin(P2, 3), a.col, a.w || 2.2, a.op || 0.85);
       }
     }
-    let tagsOn = true, tagData = [], badgeData = [], marks = {};
+    let tagsOn = true, tagMode = 0, selNow = null, tagData = [], badgeData = [], marks = {};
     let arrowDir = {};
     const css = document.createElement("style");
-    css.textContent = `.z3tag{position:absolute;z-index:1;transform:translate(-50%,-100%);padding:1px 7px;border-radius:8px;font-size:12.5px;line-height:1.25;color:#fff;text-align:center;white-space:nowrap;border:2px solid #fff8;font-weight:700;text-shadow:0 1px 2px #0008}.z3tag small{display:block;font-weight:500;font-size:12px}.z3tag.nar{font-size:10.5px;line-height:1.2;padding:0 5px;border-width:1.5px;border-radius:7px}.z3tag.nar small{font-size:10px}.z3tag.nar small.frm{font-size:9.5px}.z3tag.nar small.mod{margin:1px -2px 0;padding:0 3px}.z3tag.nar i{font-size:9.5px;padding:0 4px;margin-left:2px}.z3tag.nar em{font-size:10px}.z3tag small.frm{font-size:11px;font-weight:600;color:#fffd;letter-spacing:.02em}.z3tag small.mod{font-weight:800;color:#ffe9a0;background:#0005;border-radius:5px;margin:1px -3px 0;padding:0 4px}.z3tag.B{background:#2456a6e6}.z3tag.R{background:#b83227e6}.z3tag i{font-style:normal;background:#e07b00;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}
+    css.textContent = `.z3tag{position:absolute;z-index:1;transform:translate(-50%,-100%);padding:1px 7px;border-radius:8px;font-size:12.5px;line-height:1.25;color:#fff;text-align:center;white-space:nowrap;border:2px solid #fff8;font-weight:700;text-shadow:0 1px 2px #0008}.z3tag small{display:block;font-weight:500;font-size:12px}.z3tag.nar{font-size:10.5px;line-height:1.2;padding:0 5px;border-width:1.5px;border-radius:7px}.z3tag.nar small{font-size:10px}.z3tag.nar small.frm{font-size:9.5px}.z3tag.nar small.mod{margin:1px -2px 0;padding:0 3px}.z3tag.nar i{font-size:9.5px;padding:0 4px;margin-left:2px}.z3tag.nar em{font-size:10px}.z3tag small.frm{font-size:11px;font-weight:600;color:#fffd;letter-spacing:.02em}.z3tag small.mod{font-weight:800;color:#ffe9a0;background:#0005;border-radius:5px;margin:1px -3px 0;padding:0 4px}.z3tag.B{background:#2456a6e6}.z3tag.R{background:#b83227e6}.z3tag.cpt{padding:0 6px;line-height:1.3;border-width:1.5px}.z3tag.cpt.B{background:#2456a6d9}.z3tag.cpt.R{background:#b83227d9}.z3tag b.l2{font-weight:500;font-size:11.5px;margin-left:3px}.z3tag.nar b.l2{font-size:10px}.z3bad.gh{font-size:12.5px;padding:1px 8px;border-width:1.5px;box-shadow:none;opacity:.85}.z3tag i{font-style:normal;background:#e07b00;border-radius:999px;padding:0 6px;margin-left:4px;font-size:11px}
   .z3tag em{display:block;font-style:normal;font-size:11.5px;border-radius:6px;margin-top:1px;padding:0 4px}
   .damc{border:2.5px solid #c9952b;background:#fff6da;box-shadow:0 0 0 4px rgba(201,149,43,.18)}.damc h3{color:#7a5310;margin:0 0 4px}.damc p{margin:4px 0 8px}
   .z3ter{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;font-weight:700;padding:0 6px;border-radius:999px;white-space:nowrap;color:#fff;opacity:.92}.z3ter.hill{background:#7a5320}.z3ter.mud{background:#3f4a45}.z3ter.wood{background:#23471c}.z3ter.river{background:#12426b}.z3ter.ford{background:#2c6f9c}.z3ter.dam{background:#6b5226}.z3ter.damat{background:#7a5320}.z3ter.head{background:#6b5326}.z3ter.bank{background:rgba(60,44,20,.78)}
@@ -4195,7 +4475,18 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     function drawTags() {
       let h = "";
       if (tagsOn) {
-        const rows = [];
+        const rows = [], boxes = [];
+        for (const g of Object.values(G)) {
+          if (g.gone || !g.u) continue;
+          const R0 = (g.ext ? Math.max(g.ext[0], g.ext[1]) : 6) + 0.5, y0 = heightAt(g.x, g.z);
+          let bx = null;
+          for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (const yy of [0, g.type === "car" ? 6 : 5]) {
+            const q = project(g.x + dx * R0, y0 + yy, g.z + dz * R0);
+            if (!q) continue;
+            bx = bx ? [Math.min(bx[0], q[0]), Math.min(bx[1], q[1]), Math.max(bx[2], q[0]), Math.max(bx[3], q[1])] : [q[0], q[1], q[0], q[1]];
+          }
+          if (bx) boxes.push({ id: g.u.id, b: bx });
+        }
         for (const g of Object.values(G)) {
           if (g.gone || !g.u) continue;
           // 這一軍要走（或面對）的方向在畫面上是往上：名牌改掛在它後面，把前面的路和箭頭讓出來
@@ -4204,39 +4495,56 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
           const pl = project(g.x - f[0] / fl * R, 0.4 + heightAt(g.x, g.z), g.z + f[1] / fl * R), ph = project(g.x, (g.type === "car" ? 7.5 : 6.2) + heightAt(g.x, g.z), g.z);
           if (pl && ph) {
             const kN = W < 520 ? 0.84 : 1, u = g.u, cw = (t) => [...t].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 12.6 : 7.2), 0) * kN;
-            const extra = (frmLine(u) + modLine(u, g.dis)).replace(/<\/small>/g, "\n").replace(/<[^>]+>/g, "").split("\n").filter(Boolean);
+            const full = tagMode === 1 || selNow === u.id;
+            u.__full = full;
+            const extra = ((full ? frmLine(u) : "") + modLine(u, g.dis)).replace(/<\/small>/g, "\n").replace(/<[^>]+>/g, "").split("\n").filter(Boolean);
             const nb = (u.gen ? 1 : 0) + (g.dis ? 1 : 0) + (u.sham ? 1 : 0) + (u.wet || curCells[u.x + "," + u.y] === "ford" ? 1 : 0) + (u.eng ? 1 : 0) + (cutOff({ map: curMap3 }, u) ? 1 : 0);
-            const ww = Math.max((3 * 12.6 + nb * 38) * kN, cw(line2(u)), ...extra.map(cw), marks[u.id] ? cw(marks[u.id].text) + 8 : 0) + 20 * kN, hh = (24 + 15.5 * (1 + extra.length + (marks[u.id] ? 1 : 0))) * kN;
-            rows.push({ g, low, pl, ph, ww, hh });
+            const ww = full ? Math.max((3 * 12.6 + nb * 38) * kN, cw(line2(u)), ...extra.map(cw), marks[u.id] ? cw(marks[u.id].text) + 8 : 0) + 20 * kN : Math.max(cw("我中軍" + line2(u)) * 0.93 + nb * 38 * kN + 8, ...extra.map(cw), marks[u.id] ? cw(marks[u.id].text) + 8 : 0) + 16 * kN, hh = full ? (24 + 15.5 * (1 + extra.length + (marks[u.id] ? 1 : 0))) * kN : (21 + 15 * (extra.length + (marks[u.id] ? 1 : 0))) * kN;
+            const own = boxes.find((q) => q.id === u.id);
+            rows.push({ g, low, pl, ph, ww, hh, full, own: own && own.b });
           }
         }
         rows.sort((a, b) => a.ph[1] - b.ph[1]);
         const placed = [];
         for (const r of rows) {
-          const mk = (low, dy) => {
-            const p = low ? r.pl : r.ph, x = Math.max(r.ww / 2 + 2, Math.min(W - r.ww / 2 - 2, p[0])), top = low ? p[1] + 3 + dy : p[1] - r.hh - dy;
-            let bad = (top < 44 ? 44 - top : 0) + (top + r.hh > H - 2 ? top + r.hh - H + 2 : 0);
+          // 候選位置：部隊上方、後方（下方）、左右兩側；名牌不要蓋住任何一軍的人馬，也不要互相疊
+          const mk = (low, dy, sx) => {
+            const p = low ? r.pl : r.ph, ob = r.own;
+            let x = p[0], top = low ? p[1] + 3 + dy : p[1] - r.hh - dy;
+            if (sx && ob) {
+              x = sx < 0 ? ob[0] - r.ww / 2 - 3 : ob[2] + r.ww / 2 + 3;
+              top = (ob[1] + ob[3]) / 2 - r.hh / 2 + dy;
+            }
+            x = Math.max(r.ww / 2 + 2, Math.min(W - r.ww / 2 - 2, x));
+            let bad = (top < 44 ? 44 - top : 0) * 3 + (top + r.hh > H - 2 ? top + r.hh - H + 2 : 0) * 3;
             for (const q of placed) {
               const ox = Math.min(x + r.ww / 2, q.x + q.ww / 2) - Math.max(x - r.ww / 2, q.x - q.ww / 2), oy = Math.min(top + r.hh, q.top + q.hh) - Math.max(top, q.top);
-              if (ox > 2 && oy > 2) bad += ox * oy / 40;
+              if (ox > 2 && oy > 2) bad += ox * oy / 30;
             }
-            return { low, x, top, bad: bad + dy * 0.02 + (low === r.low ? 0 : 3) };
+            for (const q of boxes) {
+              const ox = Math.min(x + r.ww / 2, q.b[2]) - Math.max(x - r.ww / 2, q.b[0]), oy = Math.min(top + r.hh, q.b[3]) - Math.max(top, q.b[1]);
+              if (ox > 2 && oy > 2) bad += ox * oy / (q.id === r.g.u.id ? 45 : 35);
+            }
+            return { low, x, top, bad: bad + Math.abs(dy) * 0.03 + (sx ? 4 : 0) + (low === r.low ? 0 : 2) };
           };
           let best = null;
-          for (const [low, dy] of [[r.low, 0], [!r.low, 0], [r.low, 22], [!r.low, 22], [r.low, 44], [!r.low, 44], [r.low, 70], [!r.low, 70]]) {
-            const c = mk(low, dy);
+          for (const [low, dy, sx] of [[r.low, 0], [!r.low, 0], [r.low, 0, -1], [r.low, 0, 1], [r.low, 18], [!r.low, 18], [r.low, -14, -1], [r.low, -14, 1], [r.low, 14, -1], [r.low, 14, 1], [r.low, 38], [!r.low, 38], [r.low, 62], [!r.low, 62]]) {
+            const c = mk(low, dy, sx);
             if (!best || c.bad < best.bad - 1e-6) best = c;
-            if (c.bad < 3.5) break;
+            if (c.bad < 2) break;
           }
           Object.assign(r, { x: best.x, top: best.top, low: true, y: best.top - 3 });
           placed.push(r);
         }
         for (const r of rows) {
           const u = r.g.u;
-          h += `<div class="z3tag ${u.side}${W < 520 ? " nar" : ""}" style="left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;${r.low ? "transform:translate(-50%,3px);" : ""}opacity:${r.g.alpha}">${(view.me && u.side === view.me ? "我" : u.side === "B" ? "藍" : "紅") + NMT[u.nm]}${u.gen ? '<i style="background:#8a1c14">主將</i>' : ""}${r.g.dis ? "<i>陣亂</i>" : ""}${u.sham ? '<i style="background:#5b4a8a">佯渡</i>' : ""}${u.wet ? '<i style="background:#1f6fa8">未陳</i>' : curCells[u.x + "," + u.y] === "ford" ? '<i style="background:#1f6fa8">水中</i>' : ""}${cutOff({ map: curMap3 }, u) ? '<i style="background:#7a1f1f">孤軍</i>' : ""}${u.eng ? '<i style="background:#6b5d3a">僵持</i>' : ""}<small>${line2(u)}</small>${frmLine(u)}${modLine(u, r.g.dis)}${marks[u.id] ? `<em style="background:${marks[u.id].col}">${marks[u.id].text}</em>` : ""}</div>`;
+          h += `<div class="z3tag ${u.side}${W < 520 ? " nar" : ""}${r.full ? "" : " cpt"}" style="left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;${r.low ? "transform:translate(-50%,3px);" : ""}opacity:${r.g.alpha}">${(view.me && u.side === view.me ? "我" : u.side === "B" ? "藍" : "紅") + NMT[u.nm]}${u.gen ? '<i style="background:#8a1c14">主將</i>' : ""}${r.g.dis ? "<i>陣亂</i>" : ""}${u.sham ? '<i style="background:#5b4a8a">佯渡</i>' : ""}${u.wet ? '<i style="background:#1f6fa8">未陳</i>' : curCells[u.x + "," + u.y] === "ford" ? '<i style="background:#1f6fa8">水中</i>' : ""}${cutOff({ map: curMap3 }, u) ? '<i style="background:#7a1f1f">孤軍</i>' : ""}${u.eng ? '<i style="background:#6b5d3a">僵持</i>' : ""}${r.full ? `<small>${line2(u)}</small>${frmLine(u)}` : ` <b class="l2">${line2(u)}</b>`}${modLine(u, r.g.dis)}${marks[u.id] ? `<em style="background:${marks[u.id].col}">${marks[u.id].text}</em>` : ""}</div>`;
         }
       }
+      const occ = new Set();
+      for (const g of Object.values(G)) if (!g.gone && g.u) occ.add(g.u.x + "," + g.u.y);
       for (const t of terrLabels) {
+        if (t.cell && occ.has(t.cell)) continue;
         const q = project(t.x, 0.2, t.z + (view.flip ? -1 : 1) * RS * 0.36);
         if (q) h += `<div class="z3ter ${t.cls}" style="left:${q[0].toFixed(1)}px;top:${q[1].toFixed(1)}px">${t.text}</div>`;
       }
@@ -4247,7 +4555,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const gh of ghostData) {
         if (gh.lost) continue;
         const p = project(wx(gh.x), gh.far ? 11.5 : 2.5, wz(gh.y));
-        if (p) h += `<div class="z3bad" style="left:${p[0].toFixed(1)}px;top:${(p[1] - 20).toFixed(1)}px;background:#fffc;color:${gh.side === "B" ? "#2456a6" : "#b83227"};border:2px dashed ${gh.side === "B" ? "#2456a6" : "#b83227"}">${(gh.side === "B" ? "藍" : "紅") + NMT[gh.nm]}？${gh.far ? `<small style="display:block;font-size:11px;line-height:1.1;font-weight:700">${gh.r ? `第 ${gh.r} 回合所見` : "開戰時所見"}</small>` : "去向不明"}</div>`;
+        if (p) h += `<div class="z3bad gh" style="left:${p[0].toFixed(1)}px;top:${(p[1] - 20).toFixed(1)}px;background:#fffb;color:${gh.side === "B" ? "#2456a6" : "#b83227"};border:2px dashed ${gh.side === "B" ? "#2456a6" : "#b83227"}">${(gh.side === "B" ? "藍" : "紅") + NMT[gh.nm]}？${gh.far ? `<small style="display:block;font-size:11px;line-height:1.1;font-weight:700">${gh.r ? `第 ${gh.r} 回合所見` : "開戰時所見"}</small>` : "去向不明"}</div>`;
       }
       for (const b of badgeData) {
         const p = project(wx(b.x), 3 + heightAt(wx(b.x), wz(b.y)), wz(b.y));
@@ -4269,7 +4577,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       camera.fov = camera.aspect < 1 ? 56 : 42;
       camera.updateProjectionMatrix();
       const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-      home2 = { yaw: view.flip ? Math.PI : 0, pitch: camera.aspect < 1 ? 1.05 : 0.64, dist: Math.max(CS * 5.3 / 2 / Math.tan(hf / 2), RS * 7.4 / 2 / Math.tan(vf / 2) * (camera.aspect < 1 ? 0.86 : 0.62)) * 1.04, tx: 0, tz: (view.flip ? -1 : 1) * (camera.aspect < 1 ? 2 : 6) };
+      home2 = { yaw: view.flip ? Math.PI : 0, pitch: camera.aspect < 1 ? MB ? 0.92 : 1.05 : MB ? 0.54 : 0.64, dist: Math.max(CS * 5.3 / 2 / Math.tan(hf / 2), RS * 7.4 / 2 / Math.tan(vf / 2) * (camera.aspect < 1 ? 0.86 : 0.62)) * 1.04, tx: 0, tz: (view.flip ? -1 : 1) * (camera.aspect < 1 ? 2 : 6) };
       // 整個棋盤都要在畫面裡（最靠近鏡頭那一排因為透視會比較寬，兩個角落最容易被切掉）：不夠就把鏡頭拉遠，再上下挪正
       {
         const keep = { ...cam }, sgn = view.flip ? -1 : 1, SIDE_MAX = 0.97, TOP = 0.84, BOT = -0.88, d0 = home2.dist;
@@ -4304,8 +4612,22 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
       camera.position.set(cam.tx + Math.sin(cam.yaw) * cp * cam.dist, sp * cam.dist, cam.tz + Math.cos(cam.yaw) * cp * cam.dist);
       camera.lookAt(cam.tx, 0, cam.tz);
-      scene.fog.near = cam.dist * 1.1 + 40;
-      scene.fog.far = cam.dist * 2.6 + 320;
+      scene.fog.near = cam.dist * 1.1 + (MB ? 90 : 40);
+      scene.fog.far = cam.dist * 2.6 + (MB ? 560 : 320);
+      const sk = STM ? STM.k : 0;
+      scene.fog.color.copy(horC).lerp(stormC, sk);
+      scene.background.copy(scene.fog.color);
+      if (sk > 1e-3) {
+        scene.fog.near += (cam.dist * 0.62 - scene.fog.near) * sk;
+        scene.fog.far += (cam.dist * 2.1 + 60 - scene.fog.far) * sk;
+      }
+      sun.intensity = SUNI * (1 - 0.42 * sk);
+      hemi.intensity = HEMII * (1 - 0.12 * sk);
+      if (sunSpr) {
+        sunSpr.material.opacity = 1 - 0.72 * sk;
+        sunSpr.material.color.setRGB(1, 1 - 0.3 * sk, 1 - 0.55 * sk);
+      }
+      if (skyMat) skyMat.color.copy(WHITE).lerp(skyStorm, sk);
     }
     {
       const pts = /* @__PURE__ */ new Map();
@@ -4369,7 +4691,198 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const x = Math.round(hit.x / CS + 2), y = Math.round(-hit.z / RS + 3);
       if (x >= 0 && x < 5 && y >= 0 && y < 7 && Math.hypot(hit.x - wx(x), hit.z - wz(y)) < 12) onTap(x, y);
     }
-    let lastT = performance.now(), alive = true, playing = false, intro = { t0: null, ms: 3800 };
+    // 開場鏡頭：漠北從斜陽、陰山、黃沙的低角度遠景，慢慢拉到棋盤上方
+    let lastT = performance.now(), alive = true, playing = false, intro = { t0: null, ms: MB ? 7000 : 3800 };
+    // 大風揚沙（漠北）：從西北往東南刮。飛沙粒子、貼地疾走的沙流、捲過戰場的沙塵團；一陣一陣的，風勢有強弱
+    STM = (() => {
+      const W0 = 160, D0 = 140, wind = new T.Vector3(1, 0, 0.55).normalize(), grp = new T.Group();
+      scene.add(grp);
+      const soft = (n, blobs) => {
+        const c = document.createElement("canvas");
+        c.width = c.height = n;
+        const x = c.getContext("2d");
+        for (const [bx, by, br, a] of blobs) {
+          const g = x.createRadialGradient(bx * n, by * n, 0, bx * n, by * n, br * n);
+          g.addColorStop(0, `rgba(255,255,255,${a})`);
+          g.addColorStop(0.55, `rgba(255,255,255,${a * 0.45})`);
+          g.addColorStop(1, "rgba(255,255,255,0)");
+          x.fillStyle = g;
+          x.fillRect(0, 0, n, n);
+        }
+        return new T.CanvasTexture(c);
+      };
+      const dotTex = soft(32, [[0.5, 0.5, 0.5, 1]]);
+      const puffTex = soft(128, [[0.5, 0.5, 0.48, 0.55], [0.36, 0.42, 0.3, 0.5], [0.64, 0.55, 0.32, 0.5], [0.5, 0.66, 0.26, 0.45], [0.42, 0.6, 0.22, 0.4]]);
+      const R = (a, b) => a + Math.random() * (b - a);
+      // 飛沙
+      const NG = 3000, gp = new Float32Array(NG * 3), gv = new Float32Array(NG), gc = new Float32Array(NG * 3), cA = new T.Color(0x8a5a2b), cB = new T.Color(0xf6e2b8), cT = new T.Color();
+      for (let i = 0; i < NG; i++) {
+        cT.copy(cA).lerp(cB, Math.random());
+        gc[i * 3] = cT.r;
+        gc[i * 3 + 1] = cT.g;
+        gc[i * 3 + 2] = cT.b;
+        gp[i * 3] = R(-W0, W0);
+        gp[i * 3 + 1] = 0.4 + Math.pow(Math.random(), 2.2) * 38;
+        gp[i * 3 + 2] = R(-D0, D0);
+        gv[i] = R(50, 105);
+      }
+      const gGeo = new T.BufferGeometry();
+      gGeo.setAttribute("position", new T.BufferAttribute(gp, 3));
+      gGeo.setAttribute("color", new T.BufferAttribute(gc, 3));
+      const gMat = new T.PointsMaterial({ vertexColors: true, size: MB ? 2.9 : 2.4, map: dotTex, transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true });
+      const grains = new T.Points(gGeo, gMat);
+      grains.frustumCulled = false;
+      grains.renderOrder = 9;
+      grp.add(grains);
+      // 貼地的沙流：一條條順著風疾走的短線
+      const NS = 650, sb = new Float32Array(NS * 3), sv = new Float32Array(NS), sl = new Float32Array(NS), spos = new Float32Array(NS * 6);
+      for (let i = 0; i < NS; i++) {
+        sb[i * 3] = R(-W0, W0);
+        sb[i * 3 + 1] = 0.3 + Math.pow(Math.random(), 3) * 9;
+        sb[i * 3 + 2] = R(-D0, D0);
+        sv[i] = R(70, 140);
+        sl[i] = R(3, 9);
+      }
+      const sGeo = new T.BufferGeometry();
+      sGeo.setAttribute("position", new T.BufferAttribute(spos, 3));
+      const sMat = new T.LineBasicMaterial({ color: MB ? 0xdcb27a : 0xf0d6a2, transparent: true, opacity: 0, depthWrite: false });
+      const streaks = new T.LineSegments(sGeo, sMat);
+      streaks.frustumCulled = false;
+      streaks.renderOrder = 9;
+      grp.add(streaks);
+      // 沙塵團
+      const puffs = [];
+      for (let i = 0; i < 34; i++) {
+        const m = new T.SpriteMaterial({ map: puffTex, color: i % 3 ? 0xc99c60 : 0xb88850, transparent: true, opacity: 0, depthWrite: false, rotation: R(0, 6.28) });
+        const s = new T.Sprite(m);
+        const sz = R(46, 110);
+        s.scale.set(sz, sz * R(0.5, 0.75), 1);
+        s.position.set(R(-W0, W0), R(4, 26), R(-D0, D0));
+        s.renderOrder = 10;
+        grp.add(s);
+        puffs.push({ s, m, v: R(16, 34), rs: R(-0.25, 0.25), a: R(0.55, 1), ph: R(0, 6.28) });
+      }
+      // 貼地滾動的沙浪：又寬又扁、顏色深一點
+      for (let i = 0; i < 18; i++) {
+        const m = new T.SpriteMaterial({ map: puffTex, color: i % 2 ? 0xae7c46 : 0xc0905a, transparent: true, opacity: 0, depthWrite: false, rotation: R(0, 6.28) });
+        const s = new T.Sprite(m), sz = R(60, 150);
+        s.scale.set(sz, sz * R(0.28, 0.4), 1);
+        s.position.set(R(-W0, W0), R(2, 7), R(-D0, D0));
+        s.renderOrder = 10;
+        grp.add(s);
+        puffs.push({ s, m, v: R(24, 42), rs: R(-0.15, 0.15), a: R(0.6, 1), ph: R(0, 6.28), low: true });
+      }
+      // 沙牆：兩圈圍住戰場的黃沙帷幕，底下濃、上面淡，順著風一直捲過去
+      const wallTex = (() => {
+        const c = document.createElement("canvas");
+        c.width = 512;
+        c.height = 256;
+        const x = c.getContext("2d");
+        for (let i = 0; i < 300; i++) {
+          const bx = Math.random() * 512, by = 256 - Math.pow(Math.random(), 1.6) * 256, br = 16 + Math.random() * 62, v = by / 256, a = 0.17 * (v < 0.8 ? v / 0.8 : (1 - v) / 0.2);
+          for (const o of [0, -512, 512]) {
+            const g = x.createRadialGradient(bx + o, by, 0, bx + o, by, br);
+            g.addColorStop(0, `rgba(255,255,255,${a})`);
+            g.addColorStop(1, "rgba(255,255,255,0)");
+            x.fillStyle = g;
+            x.fillRect(bx + o - br, by - br, br * 2, br * 2);
+          }
+        }
+        const t = new T.CanvasTexture(c);
+        t.wrapS = T.RepeatWrapping;
+        return t;
+      })();
+      const walls = [];
+      for (const [r, h, rep, spd, op] of [[152, 62, 3, 0.011, 0.36], [240, 115, 5, 7e-3, 0.66]]) {
+        const geo = new T.CylinderGeometry(r, r, h, 72, 1, true).translate(0, h / 2 - 3, 0);
+        const t = wallTex.clone();
+        t.needsUpdate = true;
+        t.repeat.set(rep, 1);
+        const m = new T.MeshBasicMaterial({ map: t, color: 0xc89a60, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, fog: false });
+        const w = new T.Mesh(geo, m);
+        w.renderOrder = 8;
+        w.frustumCulled = false;
+        grp.add(w);
+        walls.push({ t, m, spd, op });
+      }
+      const AMB = MB ? 1 : 0;
+      let lv = 0, k = 0;
+      const wrap = (arr, i) => {
+        if (arr[i] > W0) {
+          arr[i] -= 2 * W0;
+          arr[i + 2] = R(-D0, D0);
+        }
+        if (arr[i + 2] > D0) {
+          arr[i + 2] -= 2 * D0;
+          arr[i] = R(-W0, W0);
+        }
+      };
+      grp.visible = false;
+      return {
+        get k() {
+          return k;
+        },
+        set(v) {
+          lv = v || 0;
+        },
+        tick(dt, t) {
+          const tgt = lv === 2 ? 1 : lv === 1 ? 0.28 : 0;
+          k += (tgt - k) * Math.min(1, dt * 0.9);
+          if (Math.abs(tgt - k) < 0.002) k = tgt;
+          grp.visible = k > 0.005 || !!AMB;
+          if (!grp.visible) return;
+          // 陣風：風速時強時弱（平常也有一點風，沙面上細細的沙流不停）
+          const gust = 1 + 0.32 * Math.sin(t * 1.1) + 0.18 * Math.sin(t * 2.9 + 1), wx2 = wind.x, wz2 = wind.z, sp = (0.3 + 0.7 * k) * gust;
+          for (const w of walls) {
+            w.t.offset.x -= w.spd * dt * gust * (0.5 + k);
+            w.m.opacity = w.op * k * (0.85 + 0.15 * Math.sin(t * 0.7));
+          }
+          for (let i = 0; i < NG; i++) {
+            const j = i * 3, v = gv[i] * sp * dt;
+            gp[j] += wx2 * v;
+            gp[j + 2] += wz2 * v;
+            gp[j + 1] += Math.sin(t * 3 + i) * dt * 2.2;
+            if (gp[j + 1] < 0.3) gp[j + 1] = 0.3;
+            if (gp[j + 1] > 40) gp[j + 1] = 2;
+            wrap(gp, j);
+          }
+          gGeo.attributes.position.needsUpdate = true;
+          for (let i = 0; i < NS; i++) {
+            const j = i * 3, v = sv[i] * sp * dt;
+            sb[j] += wx2 * v;
+            sb[j + 2] += wz2 * v;
+            wrap(sb, j);
+            const L = sl[i] * (0.7 + 0.5 * gust), o = i * 6;
+            spos[o] = sb[j];
+            spos[o + 1] = sb[j + 1];
+            spos[o + 2] = sb[j + 2];
+            spos[o + 3] = sb[j] + wx2 * L;
+            spos[o + 4] = sb[j + 1];
+            spos[o + 5] = sb[j + 2] + wz2 * L;
+          }
+          sGeo.attributes.position.needsUpdate = true;
+          gMat.opacity = Math.min(0.9, 0.95 * k + 0.06 * AMB);
+          sMat.opacity = Math.min(0.55, 0.55 * k + 0.2 * AMB);
+          for (const p of puffs) {
+            const s = p.s;
+            s.position.x += wx2 * p.v * sp * dt;
+            s.position.z += wz2 * p.v * sp * dt;
+            if (s.position.x > W0 + 40 || s.position.z > D0 + 40) {
+              s.position.x = R(-W0 - 40, W0 - 60);
+              s.position.z = -D0 - 30 + R(0, 50);
+              if (Math.random() < 0.5) {
+                s.position.x = -W0 - 40;
+                s.position.z = R(-D0, D0);
+              }
+            }
+            p.m.rotation += p.rs * dt;
+            // 邊緣淡入淡出
+            const ex = Math.min(1, (W0 + 40 - Math.abs(s.position.x)) / 50, (D0 + 40 - Math.abs(s.position.z)) / 50);
+            p.m.opacity = Math.max(0, ex) * (p.low ? k * 0.46 + 0.07 * AMB : k * 0.34 + 0.012 * AMB) * p.a * (0.75 + 0.25 * Math.sin(t * 0.8 + p.ph));
+          }
+        }
+      };
+    })();
     function frame(now) {
       if (!alive) return;
       const dt = Math.min(0.05, (now - lastT) / 1e3);
@@ -4378,9 +4891,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (intro && home2) {
         if (intro.t0 == null) intro.t0 = now;
         const t = Math.min(1, (now - intro.t0) / intro.ms), e = 1 - ease(t);
-        cam.yaw = home2.yaw + 0.62 * e;
-        cam.pitch = home2.pitch + (0.36 - home2.pitch) * e;
-        cam.dist = home2.dist * (1 + 0.3 * e);
+        cam.yaw = home2.yaw + (MB ? 1.4 : 0.62) * e;
+        cam.pitch = home2.pitch + ((MB ? 0.2 : 0.36) - home2.pitch) * e;
+        cam.dist = home2.dist * (1 + (MB ? 0.55 : 0.3) * e);
         cam.tx = home2.tx;
         cam.tz = home2.tz;
         if (t >= 1) intro = null;
@@ -4397,6 +4910,20 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const f of flowTex) f[0].offset.x -= dt * f[1] * flowK;
       for (const s of mists) s.m.position.x = s.x + Math.sin(clock * 0.05 + s.ph) * 26;
       fogV.tick(dt, clock);
+      STM.tick(dt, clock);
+      if (MB && (shT -= dt) <= 0) {
+        shT = 0.5;
+        scene.traverse(markSh);
+      }
+      if (smokes.length) {
+        const sk = STM.k;
+        for (const q of smokes) {
+          const t = (clock * 0.04 + q.ph) % 1, sz = 5 + t * 28;
+          q.s.position.set(q.x + t * t * 24 * (1 + 2.5 * sk), q.y + t * 92 * (1 - 0.55 * sk), q.z + t * t * 13 * (1 + 2.5 * sk));
+          q.s.scale.set(sz, sz, 1);
+          q.m.opacity = Math.min(1, t * 8) * (1 - t) * 0.6 * (1 - 0.75 * sk);
+        }
+      }
       for (const b of birds) {
         const a = b.a + clock * b.w;
         b.m.position.set(Math.cos(a) * b.r, b.y + Math.sin(clock * 0.7 + b.a) * 3, Math.sin(a) * b.r);
@@ -4414,6 +4941,28 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       }
       for (const g of Object.values(G)) {
         const c = Math.cos(g.yaw), s = Math.sin(g.yaw), jig = g.dis ? 1 : g.shake || 0;
+        // 人馬朝著走的方向：斜進、後撤、被擊退、收兵回原位時，馬頭先轉向要去的方向，站定再轉回陣的面向（陣形的擺法不變）
+        if (g.hy == null) g.hy = g.yaw;
+        let hdT = g.yaw;
+        if (g.mx != null && dt > 0 && g.moving) {
+          const vx = (g.x - g.mx) / dt, vz = (g.z - g.mz) / dt;
+          if (Math.hypot(vx, vz) > 3) {
+            const a = Math.atan2(vx, vz);
+            if (Math.abs(angDiff(g.yaw, a)) > 0.35) hdT = a;
+          }
+          if (Math.hypot(vx, vz) <= 3 && g.hdHold > 0) hdT = g.hdLast;
+        }
+        if (hdT !== g.yaw) {
+          g.hdLast = hdT;
+          g.hdHold = 0.25;
+        } else if (g.hdHold > 0 && g.moving) {
+          g.hdHold -= dt;
+          hdT = g.hdLast;
+        }
+        g.mx = g.x;
+        g.mz = g.z;
+        g.hy += angDiff(g.hy, hdT) * Math.min(1, dt * 7);
+        const hyo = angDiff(g.yaw, g.hy), backEff = g.back && Math.abs(hyo) < 1.2;
         {
           // 結車營時，大旗立在車圈正中央
           const fz = g.camped ? 0 : -(g.ext[1] - 1.2);
@@ -4467,9 +5016,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
           const run = (g.moving || g.atk) && !(car.fall > 0), fast = run && (g.rush || g.atk), gp = clock * (fast ? 15 : 10) + car.ph;
           car.g.position.y = heightAt(car.x, car.z) + (car.fall > 1.8 ? -(car.fall - 1.8) * 2.5 : 0) + (fast ? Math.abs(Math.sin(gp * 0.5)) * 0.07 : 0);
           if (car.try != null) car.ry = (car.ry || 0) + (car.try - (car.ry || 0)) * Math.min(1, dt * 2.2);
-          car.g.rotation.y = g.yaw + (car.ry || 0) + jig * Math.sin(car.lx) * 0.25 + (g.atk && !g.moving ? Math.sin(clock * 1.9 + car.ph + 0.8) * 0.07 : 0);
+          car.g.rotation.y = g.yaw + hyo + (car.ry || 0) + jig * Math.sin(car.lx) * 0.25 + (g.atk && !g.moving ? Math.sin(clock * 1.9 + car.ph + 0.8) * 0.07 : 0);
           if (run) {
-            const sp = g.back ? -1 : 1;
+            const sp = backEff ? -1 : 1;
             for (const w of car.wheels) w.rotation.x += dt * (fast ? 10 : 5) * sp;
             // 馬：前腿、後腿錯開；跑快時整匹馬一縱一縱
             car.legs.forEach((p, k) => {
@@ -4504,7 +5053,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
             writeFig(f.i, car.x + f.ox * cy + f.oz * sy, 1.05 * CSCALE + car.g.position.y, car.z - f.ox * sy + f.oz * cy, car.g.rotation.y + ya, FS * 0.82, f);
           } else {
             const lx = f.lx + jig * Math.sin(f.ph * 3) * 1.1, lz = f.lz + jig * Math.cos(f.ph * 5) * 1.1;
-            let px = g.x + lx * c + lz * s, pz = g.z - lx * s + lz * c, yaw = g.yaw + (f.ry || 0) + jig * Math.sin(f.ph) * 0.5, sc = FS;
+            let px = g.x + lx * c + lz * s, pz = g.z - lx * s + lz * c, yaw = g.yaw + hyo + (f.ry || 0) + jig * Math.sin(f.ph) * 0.5, sc = FS;
             const front = !!fd && maxD - f.dp < 2.7;
             // 面對敵人的前排轉過去對著敵人（側面、背後挨打時，靠敵人那一側的人倉促轉身）
             f.yb += ((fighting && front ? 1 : 0) - f.yb) * Math.min(1, dt * 5);
@@ -4618,6 +5167,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         fit();
         resetCam();
       },
+      storm(v) {
+        STM.set(v);
+      },
       camSet(o) {
         intro = null;
         Object.assign(cam, o);
@@ -4639,9 +5191,13 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         intro = null;
         cam.dist = clamp(cam.dist * k, 45, 340);
       },
+      // 名牌三段：簡（名字、兵力、地形處境）→ 詳（加上陣形加成）→ 關
       tags(v) {
-        tagsOn = v === void 0 ? !tagsOn : v;
-        return tagsOn;
+        if (v === void 0) tagMode = (tagMode + 1) % 3;
+        else tagMode = v ? 0 : 2;
+        tagsOn = tagMode < 2;
+        drawTags.last = null;
+        return tagMode;
       },
       onTap(f) {
         onTap = f;
@@ -4826,6 +5382,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
           if (ab.low) badges.push({ ...pos, below: true, col: OR2, text: ab.low });
           if (ab.up) badges.push({ ...pos, up: true, col: OR2, text: ab.up });
         }
+        for (const n of log.notes) if (n.t === "dishit" && pre[n.id]) badges.push({ x: pre[n.id].x, y: pre[n.id].y, below: true, text: "脫離・被追打 −" + P.disHit, col: OR2 });
         for (const n of log.notes) if (n.t === "lured") {
           badges.push({ x: n.x, y: n.y, text: "撲空・陣亂", col: OR2 });
           const f = log.moves.find((m) => m.id === n.by);
@@ -4969,10 +5526,12 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     } catch (e) {
       mode = can3 ? "3d" : "2d";
     }
+    let stormLv = 0;
     function ensure3() {
       if (!sc) {
         try {
           sc = createScene(b3);
+          sc.storm(stormLv);
           sc.onTap((x, y) => {
             if (!pick || !last) return;
             const o = (last.opts || []).find((p) => p.x === x && p.y === y);
@@ -4992,7 +5551,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       b2.style.display = mode === "2d" && shown ? "" : "none";
       b3.style.display = mode === "3d" && shown ? "" : "none";
       tool.style.display = shown ? "" : "none";
-      tool.innerHTML = (mode === "3d" ? '<button data-v="l" aria-label="向左旋轉">↺</button><button data-v="r" aria-label="向右旋轉">↻</button><button data-v="in" aria-label="拉近">＋</button><button data-v="out" aria-label="拉遠">－</button><button data-v="home">回正</button><button data-v="tags">名牌</button>' : "");
+      tool.innerHTML = (mode === "3d" ? '<button data-v="l" aria-label="向左旋轉">↺</button><button data-v="r" aria-label="向右旋轉">↻</button><button data-v="in" aria-label="拉近">＋</button><button data-v="out" aria-label="拉遠">－</button><button data-v="home">回正</button><button data-v="tags">名牌：簡</button>' : "");
     }
     const conv = (o) => ({ ...o, arrows: (o.arrows || []).map((a) => ({ from: a.from, to: a.to, col: hex(a.col), w: (a.w || 9) >= 9 ? 2.8 : 2.3, op: a.op && a.op < 1 ? 0.75 : 0.9, ring: !!a.ring })) });
     function redraw() {
@@ -5020,7 +5579,10 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (v === "in") sc.zoom(0.85);
       if (v === "out") sc.zoom(1.18);
       if (v === "home") sc.resetCam();
-      if (v === "tags") sc.tags();
+      if (v === "tags") {
+        const m = sc.tags(), bt = tool.querySelector('[data-v="tags"]');
+        if (bt) bt.textContent = ["名牌：簡", "名牌：詳", "名牌：關"][m];
+      }
     };
     b2.onclick = (e) => {
       if (!pick) return;
@@ -5061,6 +5623,11 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       },
       fx(name, t) {
         if (mode === "3d" && sc) sc.fx(name, t);
+      },
+      // 大風：0 無風、1 風勢漸起、2 大風
+      storm(v) {
+        stormLv = v || 0;
+        if (mode === "3d" && sc) sc.storm(stormLv);
       },
       async play(lastRound, post, base, ctl) {
         // 河會變的地圖：演出時用這一回合開始前的河，演完換成結束時的河
@@ -5181,7 +5748,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         const en = u.eng && U0[u.eng] && U0[u.eng].alive ? u.eng : null;
         const opt = optionsFor(S0, id).find((z) => z.k === k && (k !== "form" || z.form === f.form));
         let want;
-        if (opt && opt.t === "move") want = { t: "move", x: opt.x, y: opt.y, text: en ? KN[k] + "一格，脫離僵持" : KN[k] + "一格" + (opt.feint ? "（佯退）" : "") };
+        if (opt && opt.t === "move") want = { t: "move", x: opt.x, y: opt.y, follow: opt.follow, text: en ? KN[k] + "一格，脫離僵持" : KN[k] + "一格" + (opt.feint ? "（佯退）" : "") };
         else if (opt && opt.t === "atk") want = { t: "atk", tg: opt.tg, chase: !opt.eng && P.chase !== false && (f && typeof f.chase === "boolean" ? f.chase : !!P.chaseAuto && !(P.headStay && terrAt(S0, u.x, u.y) === "head")), text: opt.eng ? `猛攻同一點上的${uname(opt.tg)}` : `${k === "adv" ? "前進" : k === "left" ? "向左轉" : k === "rear" ? "向後轉" : "向右轉"}攻擊${uname(opt.tg)}（打它的${DIR[opt.dir]}）${opt.eng || P.chase === false ? "" : f && f.chase === false ? "，打退不追" : f && f.chase === true && !P.chaseAuto ? "，打退就追擊" : ""}` };
         else if (opt && opt.t === "turn") want = { t: "turn", face: opt.face, text: KN[k] };
         else if (opt && opt.t === "form") want = { t: "form", form: opt.form, text: "變陣為" + FN2[opt.form] };
@@ -5201,7 +5768,14 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
             const foe = meet.units.find((i) => i !== id);
             got = meet.lock ? `走到那一點時遇上${uname(foe)}，分不出勝負，兩軍在那一點上僵持` : norm ? `途中遇上${uname(foe)}，打贏了，佔住那一點` : `途中遇上${uname(foe)}，沒能佔住那一點，留在原地`;
             st = meet.x === want.x && meet.y === want.y ? "chg" : "bad";
-          } else if (norm && norm.to[0] === want.x && norm.to[1] === want.y) got = "走到了";
+          } else if (norm && norm.to[0] === want.x && norm.to[1] === want.y) got = want.follow ? "前面的友軍走開了，跟上去" : "走到了";
+          else if (want.follow && !norm && u1.alive && !mv.some((m) => m.retreat)) {
+            got = "前面的友軍沒有走開，留在原地";
+            st = "chg";
+          } else if (log.notes.some((n) => n.t === "foeblock" && n.id === id)) {
+            got = "那一點有敵軍擋著，留在原地";
+            st = "chg";
+          }
           else if (log.notes.some((n) => n.t === "blocked" && n.id === id)) {
             got = "和友軍要走同一點，讓友軍先走，留在原地";
             st = "chg";
@@ -5390,6 +5964,12 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (u.alive) v -= 0.12 * nearestEnemyDist(S, u);
     }
     v += 0.7 * (threat(S, side) - threat(S, en));
+    // 漠北：藍軍（漢）結車營、騎兵依托車營作戰，電腦也會用（車守騎攻）
+    if (MB && side === "B") for (const n of ["L", "M", "R"]) {
+      const u = S.units[side + n];
+      if (u.alive && u.camp) v += 0.6;
+      if (u.alive && byCamp(S, u)) v += 0.8;
+    }
     if (riverRow(S) != null) {
       // 有河的地圖：要渡河的一方，過了河（站穩更好）、或安全地走在水裡，都算進展；人在水裡而出口被敵軍堵著、或敵軍一步就能堵上：很危險
       const rv = S.map.river;
@@ -5588,6 +6168,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     });
     return cur;
   }
+  // 電腦的難度（單人模式）：easy＝逐軍挑命令時加一點亂數，會走出不是最好的棋；std＝原本的精算。AI_LV[side] 沒設就是 std
+  var AI_LV = {}, AI_EASY = 8, AI_PICK = (() => {
+    try {
+      return localStorage.getItem("cs-ailv") || (window.ZF_ONLY === "mobei" ? "easy" : "std");
+    } catch (e) {
+      return window.ZF_ONLY === "mobei" ? "easy" : "std";
+    }
+  })();
+  var aiNoise = (side) => AI_LV[side] === "easy" ? rnd.f() * AI_EASY : 0;
   function aiJudge0(S, side, plan) {
     if (S.round === 1) return opening(S, side, plan);
     const Bf = belief(S, side);
@@ -5631,7 +6220,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         for (const f of allFlags(Bf, side).filter((z) => z.u === nm)) {
           const t = { ...cur, flags: [...cur.flags.filter((z) => z.u !== nm), f] };
           if (!ok(t.flags)) continue;
-          const v = score(t);
+          const v = score(t) + aiNoise(side);
           if (v > cv + 1e-9) {
             cv = v;
             cur = t;
@@ -5687,12 +6276,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     }), ready = false, timer = null;
     rnd.seed((Date.now() ^ Math.random() * 1e9) >>> 0);
     H.map = genMap();
+    // 漠北：回合數照地圖（12 回合）
+    if (MB) H.maxRounds = H.map.maxRounds || P.maxRounds;
     const trimLog = (log, audit) => ({
       round: log.round,
       moves: log.moves,
       notes: log.notes,
       orders: log.orders,
       ...log.fog ? { fog: log.fog } : {},
+      ...log.storm ? { storm: true } : {},
       ...log.flood ? { flood: log.flood } : {},
       ...log.map0 ? { map0: log.map0, map1: log.map1 } : {},
       ...log.dammed ? { dammed: log.dammed } : {},
@@ -5710,11 +6302,11 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     const shown = (log, side) => log.fog && log.fog[SK[side]] ? Object.keys(log.fog[SK[side]].from) : null;
     // 上游有人壅水：不知情的一方看不到沙囊，也收不到壅水的註記（只知道河水變淺了）
     const damStrip = (log, k) => !log.map0 ? {} : { map0: mapView(log.map0, !log.damKnow || !!log.damKnow[k]), map1: mapView(log.map1, !log.damKnow || !!log.damKnow[k]), dammed: log.dammed && log.dammed.by === k ? log.dammed : null, damKnow: null };
-    const sideLog0 = (log, side) => ({ ...log, ...damStrip(log, SK[side]), audit: log.audit ? { [SK[side]]: log.audit[SK[side]] } : null, notes: log.notes.filter((n) => ["build", "nobuild", "dammed"].includes(n.t) ? n.side === SK[side] : n.t === "wood" ? n.id[0] === SK[side] : n.t === "genmove" || n.t === "genlost" || n.t === "gensucc" ? n.side === SK[side] : true), orders: Object.fromEntries(Object.entries(log.orders).filter(([id]) => id[0] === SK[side])) });
+    const sideLog0 = (log, side) => ({ ...log, ...damStrip(log, SK[side]), audit: log.audit ? { [SK[side]]: log.audit[SK[side]] } : null, notes: log.notes.filter((n) => ["build", "nobuild", "dammed"].includes(n.t) ? n.side === SK[side] : n.t === "wood" || n.t === "foeblock" ? n.id[0] === SK[side] : n.t === "genmove" || n.t === "genlost" || n.t === "gensucc" ? n.side === SK[side] : true), orders: Object.fromEntries(Object.entries(log.orders).filter(([id]) => id[0] === SK[side])) });
     const sideLog = (log, side) => sideLog0(fogLog(log, side), side);
     const pubHide = (log) => log.fog ? [...log.fog.B.hide.filter((i) => !(log.fog.B.far || []).includes(i)), ...log.fog.R.hide.filter((i) => !(log.fog.R.far || []).includes(i))] : [];
     const pubShown = (log) => log.fog ? [...Object.keys(log.fog.B.from), ...Object.keys(log.fog.R.from)] : null;
-    const pubLog = (log) => ({ round: log.round, moves: log.moves.filter((m) => !pubHide(log).includes(m.id)), notes: log.notes.filter((n) => !["wood", "genmove", "genlost", "gensucc", "build", "nobuild", "dammed"].includes(n.t) && !(n.id && pubHide(log).includes(n.id))), orders: {}, audit: null, ...log.flood ? { flood: log.flood } : {}, ...log.map0 ? { map0: mapView(log.map0, !log.damKnow), map1: mapView(log.map1, !log.damKnow) } : {}, battles: log.battles.map((b) => ({ ...b, text: { head: b.text.head, calc: "" } })) });
+    const pubLog = (log) => ({ round: log.round, moves: log.moves.filter((m) => !pubHide(log).includes(m.id)), notes: log.notes.filter((n) => !["wood", "genmove", "genlost", "gensucc", "build", "nobuild", "dammed"].includes(n.t) && !(n.id && pubHide(log).includes(n.id))), orders: {}, audit: null, ...log.storm ? { storm: true } : {}, ...log.flood ? { flood: log.flood } : {}, ...log.map0 ? { map0: mapView(log.map0, !log.damKnow), map1: mapView(log.map1, !log.damKnow) } : {}, battles: log.battles.map((b) => ({ ...b, text: { head: b.text.head, calc: "" } })) });
     function publish() {
       H.rev++;
       const st = { phase: H.phase, game: H.game, ready: { blue: !!H.setups.blue, red: !!H.setups.red }, sent: { blue: !!H.ords.blue, red: !!H.ords.red }, maxRounds: H.maxRounds, rev: H.rev, map: H.map || PLAIN_MAP, mapMode: H.mapMode, cmd: H.cmd || DEF_CMD };
@@ -5818,6 +6410,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         clearTimeout(timer);
         H = { ...H, phase: "setup", S: null, setups: { blue: null, red: null }, ords: { blue: null, red: null }, logs: [], snaps: [], game: H.game + 1 };
         H.map = genMap();
+        if (MB) H.maxRounds = H.map.maxRounds || P.maxRounds;
         be.set("setup/blue", null);
         be.set("setup/red", null);
         be.set("ord/blue", null);
@@ -5888,6 +6481,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     weak: { name: "先犯其弱", like: "繻葛之戰（前 707 年）", src: "《左傳・桓公五年》", quote: "陳亂，民莫有鬥心，若先犯之，必奔。", plain: "陳國正在內亂，士兵沒有鬥志，如果先攻擊他們，一定會逃跑。", west: "" },
     square: { name: "方陣禦車", like: "以方陣擋住戰車", src: "《孫臏兵法・十陣》", quote: "方陳者，所以剸也。", plain: "方陣，是用來截斷敵人的。", west: "滑鐵盧之戰（1815 年）：英軍步兵結成方陣，擋住法軍騎兵的反覆衝擊。" },
     front: { name: "正面相持", like: "兩軍正面硬碰", src: "《孫子・謀攻》", quote: "敵則能戰之。", plain: "兵力和敵人相當，就要能設法和它對戰。", west: "希臘重裝步兵方陣會戰：兩個方陣正面對撞，比誰先撐不住。" },
+    camp: { name: "車守騎攻", like: "漠北之戰（前 119 年）", src: "《史記・衛將軍驃騎列傳》", quote: "大將軍令武剛車自環為營，而縱五千騎往當匈奴。", plain: "大將軍衛青下令把武剛車圍成一圈當營壘，再放出五千騎兵迎擊匈奴。", west: "胡斯戰爭（1420 年代）：楊・傑式卡把貨車連成車堡，先擋住騎士衝鋒，再派兵出擊。" },
     flood: { name: "以水佐攻", like: "濰水之戰（前 203 年）", src: "《史記・淮陰侯列傳》", quote: "信使人決壅囊，水大至。龍且軍大半不得渡，即急擊，殺龍且。", plain: "韓信派人決開壅水的沙囊，大水沖下來，龍且的軍隊大半過不了河；韓信立刻猛攻，殺了龍且。", west: "" },
     wait: { name: "按兵不動", like: "先求不敗", src: "《孫子・軍形》", quote: "不可勝在己，可勝在敵。", plain: "不被敵人打敗，靠的是自己；能不能打敗敵人，要看敵人有沒有露出破綻。", west: "" }
   };
@@ -5931,7 +6525,12 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     let k, why;
     const fl = (fin.logs || []).find((l) => l.flood && l.flood.by === side && l.flood.swept.some((id) => id[0] !== side));
     const lure = fl ? null : st.lured.map((x) => ({ x, h: st.hitDis.find((z) => z.round === x.round + 1 && z.def === x.id) })).find((z) => z.h);
-    if (fl) {
+    const campHit = MB && side === "B" ? (fin.logs || []).map((l) => ({ round: l.round, b: l.battles.find((b) => b.type === "attack" && (b.defF || []).some((t) => t.startsWith("結車營")) && !WON.includes(b.result)) })).find((z) => z.b) : null;
+    if (campHit && all.length) {
+      const x = all[0];
+      k = "camp";
+      why = `第 ${campHit.round} 回合，車營擋下了${uname(campHit.b.atk[0].id)}的衝擊；第 ${x.round} 回合，${uname(x.id)}從${x.def && st.rear.includes(x) ? "背後" : "側面"}打中${uname(x.def)}。`;
+    } else if (fl) {
       k = "flood";
       why = `第 ${fl.round} 回合決水，${fl.flood.swept.filter((id) => id[0] !== side).map(uname).join("、")}還在水裡，被大水沖走。`;
     } else if (lure) {
@@ -5954,7 +6553,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     } else if (st.square.length) {
       const x = st.square[0];
       k = "square";
-      why = `第 ${x.round} 回合，${uname(x.def)}結方陣擋下了戰車。`;
+      why = `第 ${x.round} 回合，${uname(x.def)}結方陣擋下了${MB ? "兵車或重騎" : "戰車"}。`;
     } else if (st.attacks) {
       k = "front";
       why = "整局都在正面交戰，沒有從側面或背後得手。";
@@ -6036,6 +6635,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     flag: "<li><b>金鼓</b>：全軍都聽得到的訊號。擊鼓，各軍照面向前進；鳴金，各軍停住。</li><li><b>一面旗</b>：每回合只能單獨指揮一軍，給它下一道精確的命令。</li><li><b>其餘兩軍</b>：只聽金鼓，所以只能一起進、一起停。</li>"
   };
   var cmdIntro = (c) => c === "free" ? `<h2>你是主將：每回合替三軍各下一道令</h2><p>點一軍（點地圖上的部隊，或下面的卡片都可以），替它選這一回合要做什麼：前進、斜進、轉向、攻擊、後撤、變陣或固守。<b>三軍每回合都可以下令。</b></p><p><b>沒有下令的一軍會留在原地</b>（鳴金）。想讓沒下令的各軍一起照面向前進，把指揮欄上面的訊號改成擊鼓。</p><p class="sub">送出之前，指揮欄最下面會列出三軍這一回合各會怎麼動，可以再檢查一次。</p>` : `<h2>你是主將，不是從天上看的玩家</h2><p>${CMD_WHY}</p><p>所以這個遊戲<b>故意不讓你每回合同時指揮三軍</b>：</p><ul class="rep">${CMD_LIST[c] || CMD_LIST.lead}</ul><p>這不是遊戲的缺陷，而是古代主將的真實處境。也因為這樣，戰前的部署、陣形和事先交代好的方案才那麼重要。</p><p class="sub">第 1 回合是開戰前的部署，三軍都能下令。整局另有一次「舉旝」，可以再同時指揮三軍。${c === "lead" ? "主將要換到別軍，得花一回合在路上。" : ""}</p>`;
+  // 兵種相剋：開戰前一定要看到（使用者 12/15：重騎剋騎兵這件事在說明裡不夠明確）
+  var matchupHtml = () => MB ? `<div class="mu"><h3>兵種相剋（開戰前先看）</h3><table class="mut"><tr><th>藍軍兵車／紅軍重騎</th><td>衝<b>錐行、橫陣、鉤行</b>的騎兵 <b>×${P.carVsLoose}</b>，正面被它衝到通常要折半；<br>撞上<b>方陣</b>只剩 <b>×${P.carVsSquare}</b>；在沙丘裡、或衝進沙丘也 <b>×${P.mudCar}</b></td></tr><tr><th>方陣</th><td>守 ×${P.squareDef}，又是兵車、重騎的剋星：<b>正面擋車騎就用方陣</b></td></tr><tr><th>錐行</th><td>攻 ×${P.coneAtk}，但守只有 ×${P.coneDef}：拿來打側面、背後，別讓重騎正面衝到</td></tr><tr><th>橫陣／鉤行</th><td>橫陣攻 ×${P.lineAtk}；鉤行側面挨打不加倍</td></tr><tr><th>藍軍兵車固守</th><td>＝結車營：守 ×${P.campDef}、四面沒有側背；緊貼車營的騎兵守 ×${P.campCover}、不會被一舉擊潰</td></tr><tr><th>打哪裡</th><td>側面 ×${P.side}、背後 ×${P.rear}；正面最多打退，<b>要擊潰一軍得從側面或背後打到 2 倍</b></td></tr></table></div>` : "";
   var cmdCard = (c, btns = "") => `<div class="card"><h3>指揮方式：${CMDN[c]}</h3><div class="why">${c === "free" ? "<p>每回合三軍都能各下一道令；沒有下令的一軍留在原地（訊號改成擊鼓，沒下令的才會照面向前進）。</p>" : `<p>${CMD_WHY}</p><p>所以你每回合不能同時指揮三軍：</p><ul class="rep">${CMD_LIST[c]}</ul>`}</div>${btns}</div>`;
   var mapKinds = (map) => ["hill", "mud", "wood", "river", "ford", "dam", "head"].filter((k) => Object.values(map && map.cells || {}).includes(k));
   // 照戰場排的地圖：哪一岸是誰
@@ -6059,7 +6660,13 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
   window.__stage = stage;
   window.__WX = wx;
   window.__WZ = wz;
-  var chips = (v) => v ? `<span class="chip">${v.over ? `已結束・共 ${v.round - 1} 回合` : `第 ${v.round}／${v.maxRounds} 回合`}</span><span class="chip">側背得手 <i class="cb">藍 ${v.flank.B}</i>：<i class="cr">紅 ${v.flank.R}</i></span><span class="chip">已潰 <i class="cb">藍 ${v.lost.B}</i>：<i class="cr">紅 ${v.lost.R}</i></span>` : '<span class="chip">布陣中</span>';
+  var chips = (v) => {
+    const st = v ? v.storm != null ? v.storm : stormLvl(v) : 0;
+    document.body.classList.toggle("cstorm", st === 2);
+    if (!document.body.classList.contains("hson")) stage.storm(st);
+    return chips0(v) + (st === 2 ? '<span class="chip wind">大風・只看得到相鄰一格</span>' : st === 1 ? '<span class="chip wind">風勢漸起・下一回合起大風</span>' : "");
+  };
+  var chips0 = (v) => v ? `<span class="chip">${v.over ? `已結束・共 ${v.round - 1} 回合` : `第 ${v.round}／${v.maxRounds} 回合`}</span><span class="chip">側背得手 <i class="cb">藍 ${v.flank.B}</i>：<i class="cr">紅 ${v.flank.R}</i></span><span class="chip">已潰 <i class="cb">藍 ${v.lost.B}</i>：<i class="cr">紅 ${v.lost.R}</i></span>` : '<span class="chip">布陣中</span>';
   function toast(msg, color) {
     const t = $("#toast");
     t.textContent = msg;
@@ -6220,14 +6827,32 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
   <li>${CUR_CMD === "free" ? "<b>自由指揮</b>：每回合三軍都可以各下一道令" : "<b>一面旗</b>：每回合只能單獨給一軍下一道令"}（前進、斜進、轉向、攻擊、後撤、向左後或右後退、變陣、固守）。第一回合是開戰前部署，三軍各下一道。</li>`}
   ${CUR_CMD === "free" ? "" : `<li><b>舉旝</b>（大將旗，音「快」）：整局只有一次。舉旝的那一回合，三軍都可以各下一道令（〈左傳〉繻葛之戰「旝動而鼓」：大旗一動，全軍擊鼓進攻）。</li>`}
   <li><b>後撤＝佯退</b>：直直往後退一格。對方這一回合如果從<b>正面</b>攻擊它，就會撲空、追進空出來的那一格，並陷入<b>陣亂</b>：下一回合攻擊 ×${P2.disAtk}、防守 ×${P2.disDef}（《孫子・軍爭》「佯北勿從」：敵人假裝敗退，不要追）。佯退騙不了從側面、背後來的攻擊；陣亂中的部隊後撤，也騙不了人。</li>
+  <li><b>面向在交戰前就換好</b>：這一回合下的轉向、橫移，在交戰之前就算數。原地轉向可以及時把正面對準來打的敵軍；「向左轉、前進」「向右轉、前進」的一軍邊走邊挨打，原來的正面就成了它的側面（×${P2.side}）。斜進、後撤不改面向。</li>
+  <li><b>跟進（縱隊）</b>：正前方那一點上是自己的一軍，而且它這一回合也走開了，就接著走進去；它沒走開，這一軍留在原地。所以前後排成一列擊鼓前進，整列會一起往前走。</li>
   <li><b>攻擊</b>：只能打前後左右相鄰的敵軍。把對方打到潰滅（擊潰，或無路可退而潰散），主攻的一軍就<b>順勢進佔</b>它原本的那一點；只是打退，主攻的一軍也<b>跟著進佔</b>它退出的那一點（見下面「追擊」）。<b>互相攻擊</b>：兩軍同時打對方時，攻勢較強的一方佔上風、照它的攻擊結算；較弱的一方不能把對方打退，但它的攻擊只要夠力（達到三分之二倍），打贏的一方也要多折 ${P2.counter}。打在對方<b>側面 ×${P2.side}</b>、<b>背後 ×${P2.rear}</b>（看對方的面向；鉤行側面不吃虧）。好幾軍打同一個目標，攻擊力相加。</li>
-  <li><b>兵種與陣形</b>：${CARW}衝非方陣的${INFW} ×${P2.carVsLoose}、撞方陣 ×${P2.carVsSquare}；方陣防守 ×${P2.squareDef}；錐行攻擊 ×${P2.coneAtk}、防守 ×${P2.coneDef}；橫陣攻擊 ×${P2.lineAtk}；鉤行側面挨打不加倍。這些加成會標在每一軍的名牌上。<b>固守原地</b>只是留在原地不動，防守力本身不增加，防守看的是陣形和地形。${MB ? `<b>只有一個例外：藍軍的兵車下「固守」令，就是把車圍成一圈結成車營，防守 ×${P2.campDef}，而且四面都是車、沒有側面和背後可打；一動就拆營。</b>` : ""}</li>
-  <li><b>戰果</b>（攻擊力 ÷ 防守力）：超過 1 倍，守方折損並後撤一格；剛好 1 倍（只從正面打）算勢均力敵，雙方各折 0.5，誰也不退；不到 1 倍，攻方吃虧。<b>2 倍以上而且有人從側面或背後打，守方被擊潰</b>；全部從正面打，最多只折損一半。</li>
-  <li><b>僵持</b>：兩軍同時走進同一點，如果分不出勝負（勢均力敵，或佔上風的一方也攻不動），雙方各折 0.5，<b>一起留在那一點上咬住</b>，不會各退一步。僵持中的一軍不能轉向、變陣、橫移，只能<b>猛攻</b>（擊鼓或下令前進）、<b>守住</b>，或<b>往後脫離</b>（這時不算佯退）。它的面向不變，所以另一軍可以趁它被咬住，從它的側面或背後打：用一軍牽制、另一軍側擊。在同一點上僵持時，高地不加成。</li>
+  <li><b>兵種與陣形</b>：${CARW}衝非方陣的${INFW} ×${P2.carVsLoose}、撞方陣 ×${P2.carVsSquare}；方陣防守 ×${P2.squareDef}；錐行攻擊 ×${P2.coneAtk}、防守 ×${P2.coneDef}；橫陣攻擊 ×${P2.lineAtk}；鉤行側面挨打不加倍。點選一軍，或把畫面右上的「名牌」切到「詳」，名牌上會列出這些加成。<b>固守原地</b>只是留在原地不動，防守力本身不增加，防守看的是陣形和地形。${MB ? `<b>只有一個例外：藍軍的兵車下「固守」令，就是把車圍成一圈結成車營，防守 ×${P2.campDef}，而且四面都是車、沒有側面和背後可打；一動就拆營。</b><b>騎兵緊貼車營</b>（前後左右相鄰）時，有車營的弓弩掩護：防守 ×${P2.campCover}，側背挨打也不會被一舉擊潰，最多折半後撤。` : ""}</li>
+  <li><b>戰果</b>（攻擊力 ÷ 防守力，兵力 1＝30 ${INFU}或 2 乘）：超過 1 倍，守方折 1、主攻的一軍折 0.5，守方後撤一格；剛好 1 倍（只從正面打）算勢均力敵，雙方各折 0.5，誰也不退；三分之二到 1 倍，攻方被打回：主攻的一軍折 1、守方折 0.5；不到三分之二，攻方各軍都折一半。有人從側面或背後打時：1.5 倍以上守方折一半並後撤，2 倍以上<b>守方被擊潰</b>；全部從正面打，2 倍以上也只折一半並後撤。</li>
+  <li><b>遭遇（行進間接敵）</b>：兩軍同時走進同一個空著的點，就在路上撞上。${INFW}邊走邊接敵，攻守都 ×${P.meetInf}（${MB ? "兵車、重騎" : "戰車"}不打折）；高地不加成，也沒有側面、背後之分。雙方各算一次比數，比數高的一方到 1 倍以上就佔住那一點，另一方照上面的戰果折損、留在原地不退。</li>
+  <li><b>僵持</b>：兩軍同時走進同一點，如果分不出勝負（勢均力敵，或佔上風的一方也攻不動），雙方各折 0.5，<b>一起留在那一點上咬住</b>，不會各退一步。僵持中的一軍不能轉向、變陣、橫移，只能<b>猛攻</b>（擊鼓或下令前進）、<b>守住</b>，或<b>往後脫離</b>（這時不算佯退${MB && P.disHit ? `；對手如果沒有一起走開，會趁它轉身追打，<b>折 ${P.disHit}</b>，所以被咬住就是被牽制` : ""}）。它的面向不變，所以另一軍可以趁它被咬住，從它的側面或背後打：用一軍牽制、另一軍側擊。在同一點上僵持時，高地不加成。</li>
   <li><b>被打退往哪裡退</b>：背向打它的那一軍退一格（好幾軍一起打，看攻勢最強的那一軍）。那一格出界、是樹林，或被任何部隊佔住，就改退向自己的後方；兩邊都退不了，才<b>潰散</b>。所以從側面打，會把對方擠向另一側；前後夾住、或把它逼到邊上，才是殺招（《孫子・九地》「死地」：無路可退的地方）。</li>
   <li><b>追擊</b>：把對方打退了，主攻的一軍就跟著往前，佔住對方退出的那一點，下一回合還貼著它（好幾軍一起打，由攻擊力最強的一軍進佔，其餘各軍收兵回原位）；沒打退就留在原地。進佔會離開原本的位置（例如下了高地），也可能被引進對方的口袋。不想追的話，單獨給這一軍下攻擊命令時，可以交代「打退不追，收兵回原位」。照金鼓、方案前進而打起來的一軍，一律打退就進佔。</li>
-  <li><b>看得到什麼</b>：${sightOf({ map: CUR_MAP || (ONLY ? ONLY_MAP : null) }) ? "<b>每一軍只看得到兩步以內的敵軍</b>（前後左右各算一步，斜角算兩步），<b>站在高地上看得比較遠，三步</b>。兩步以內的敵軍，兵種、陣形、兵力也看得到。更遠的地方罩著霧：敵軍走進霧裡，畫面上只留下一個虛線框，標著上次看到它的位置和回合，它現在不一定還在那裡；開戰時只知道對方列陣的位置。你的部隊走進霧裡，對方也一樣看不到。" : "敵軍的位置和面向一直看得到；兵種、陣形、兵力要靠近到兩格以內才看得到；看過之後走遠了，名牌會照上次看到的樣子顯示，後面加「？」（例如「戰車 4 乘？」）。"}第 ${P2.scoutRound} 回合起，斥候回報對方戰車在哪一軍。對方的命令看不到，雙方同時下令。</li>
+  <li><b>看得到什麼</b>：${sightOf({ map: CUR_MAP || (ONLY ? ONLY_MAP : null) }) ? "<b>每一軍只看得到兩步以內的敵軍</b>（前後左右各算一步，斜角算兩步），<b>站在高地上看得比較遠，三步</b>。兩步以內的敵軍，兵種、陣形、兵力也看得到。更遠的地方罩著霧：敵軍走進霧裡，畫面上只留下一個虛線框，標著上次看到它的位置和回合，它現在不一定還在那裡；開戰時只知道對方列陣的位置。你的部隊走進霧裡，對方也一樣看不到。" + (MB ? "<b>兩軍接戰之後會颳一次大風</b>（在第 4 到 6 回合之間，每局不同，前一回合會先起風）：連續三回合，雙方都只看得到相鄰一格，站在高地上也看不遠。" : "") : "敵軍的位置和面向一直看得到；兵種、陣形、兵力要靠近到兩格以內才看得到；看過之後走遠了，名牌會照上次看到的樣子顯示，後面加「？」（例如「戰車 4 乘？」）。"}第 ${P2.scoutRound} 回合起，斥候回報對方戰車在哪一軍。對方的命令看不到，雙方同時下令。</li>
   <li><b>勝負</b>：先被擊潰兩軍的一方輸。打滿回合，比<b>側背得手</b>的次數（從側面或背後打、而且打贏）；一樣多再比剩餘兵力（要多 15% 以上），否則平手。</li></ul>`;
+  }
+  // 出征前的軍事訓練：一人一台，掃這個條碼直接進訓練關卡（網路版的 train.html）
+  function trainQr() {
+    const web = /^https?:$/.test(location.protocol) && !/claudeusercontent|claude\.ai/.test(location.host) || !window.ZF_ONLINE;
+    const u = (web ? location.origin + location.pathname.replace(/[^/]*$/, "") : window.ZF_ONLINE) + "train.html";
+    let q = "";
+    try {
+      const c = qrcode(0, "M");
+      c.addData(u);
+      c.make();
+      q = c.createSvgTag({ cellSize: 3, margin: 1, scalable: true });
+    } catch (e) {
+      q = '<div class="sub">（條碼元件沒有載入，請用下面的網址）</div>';
+    }
+    return `<div class="card"><h2>第一部分：出征前的軍事訓練</h2><p class="sub">開戰前先讓每位同學用自己的手機或平板掃這個條碼，一個人玩，約 5 分鐘：把兵車結成車營、擋住騎兵。打完再掃上面的紅藍條碼分隊對戰。</p><div class="qr"><div><b>軍事訓練</b>${q}<a href="${u}" target="_blank">${esc(u)}</a></div></div></div>`;
   }
   function qrBlock(list = [["red", "紅軍"], ["blue", "藍軍"]]) {
     const web = /^https?:$/.test(location.protocol) && !/claudeusercontent|claude\.ai/.test(location.host) || !window.ZF_ONLINE;
@@ -6272,6 +6897,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       });
       if (rows.length) mine = `<p class="sub">我方這一回合下的令：${rows.join("；")}。</p>`;
     }
+    for (const n of log.notes) if (n.t === "dishit") items.push(`<li class="rn"><b>${uname(n.id)}往後脫離僵持，被${uname(n.by)}趁勢追打，折 ${P.disHit}</b></li>`);
+    for (const n of log.notes) if (n.t === "foeblock" && (!me || n.id[0] === (SK[me] || me))) items.push(`<li class="rn"><b>${uname(n.id)}要去的那一點有敵軍擋著（斜進、後退不能攻擊），停在原地</b></li>`);
     for (const n of log.notes) if (n.t === "wood" && (!me || n.id[0] === (SK[me] || me))) items.push(`<li class="rn"><b>${uname(n.id)}前面是${n.river ? "深水，過不去" : "樹林，進不去"}，停在原地</b></li>`);
     if (log.flood) {
       const fl = log.flood, en = enemyOf(fl.by), cutE = (fl.cut || []).filter((id) => id[0] === en), cutO = (fl.cut || []).filter((id) => id[0] === fl.by), swE = fl.swept.filter((id) => id[0] === en);
@@ -6284,6 +6911,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     else if (log.notes.some((n) => n.t === "low")) items.push(`<li class="rn"><b>河水變淺了：整條河都可以涉水，在水中的攻守只打 ×${P.lowAtk}（平常 ×${P.fordAtk}），比平常好渡</b></li>`);
     for (const n of log.notes) if (n.t === "ebb") items.push('<li class="rn"><b>大水退了：渡口恢復，下一回合起又可以涉水過河</b></li>');
     for (const n of log.notes) if (n.t === "routed") items.push(`<li class="${n.id[0] === "B" ? "rr" : "rb"}"><b>${uname(n.id)}${n.water ? "在水中被打退，站不住腳：潰散" : "被打退，但無路可退：潰散"}</b></li>`);
+    if (log.storm) items.unshift('<li class="rn"><b>大風起，沙礫擊面：這一回合雙方都只看得到相鄰一格，高地上也看不遠</b></li>');
     return `<div class="card"><h3>第 ${log.round} 回合戰報</h3>${mine}${items.length ? `<ul class="rep battle">${items.join("")}</ul>` : '<div class="sub">這一回合沒有交戰。</div>'}</div>`;
   }
   function overText(v) {
@@ -6298,7 +6926,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     if (o.by === "strength") return `${w}勝：打滿回合，側背得手次數相同（${f.B}：${f.R}），剩餘兵力藍軍 ${tot("B")}、紅軍 ${tot("R")}。`;
     return `和局：打滿回合，側背得手次數相同（${f.B}：${f.R}），剩餘兵力也相近。`;
   }
-  var setupTxt = (st) => (st.gen && CUR_CMD === "lead" ? `主將在${NM3[st.gen]}；` : "") + ["L", "M", "R"].map((n) => `${NM3[n]}：${st.car === n ? `${CARW} 6 乘` : `${INFW} ${st.inf[n].n * 30} ${INFU}・${FORMN[st.inf[n].form]}`}`).join("；");
+  var setupTxt = (st, sd) => (st.gen && CUR_CMD === "lead" ? `主將在${NM3[st.gen]}；` : "") + ["L", "M", "R"].map((n) => `${NM3[n]}：${st.car === n ? `${sd ? CARN({ side: sd }) : CARW} 6 ${sd ? CARU({ side: sd }) : "乘"}` : `${INFW} ${st.inf[n].n * 30} ${INFU}・${FORMN[st.inf[n].form]}`}`).join("；");
   // 河川地圖的戰後講評：照文獻的三個層次（阻絕、半渡而擊、以水佐攻），看雙方各自怎麼用這條河，並指出錯過的時機
   // 史實對照：在同一張地圖上畫出韓信的打法（壅水、渡河、佯退、楚軍追擊、決水、還擊）。只在戰後講評出現
   function histCard(map0) {
@@ -6360,6 +6988,18 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     return st;
   }
   // 史實說明動畫（課後播）：用遊戲自己的戰場把這一仗從頭演一遍，不靠影片檔，沒有網路也能播。只有照史實排的地圖才有
+  // 漠北：史實對照圖（照《中國歷代戰爭史》附圖三—一〇七的步驟，畫在這張棋盤上）
+  function histCardMB(map0) {
+    if (!(map0 && map0.hist)) return "";
+    const g = geom(false), A = (x0, y0, x1, y1, col, o) => ({ from: [x0, y0], to: [x1, y1], col, w: 7, s0: 0, e0: 16, ...o || {} });
+    const arrows = [A(1, 0.55, 1, 1.6, BLUE, { w: 5 }), A(2, 0.55, 2, 1.6, BLUE), A(3, 0.55, 3, 1.6, BLUE, { w: 5 }), A(1.88, 2.8, 1.88, 2.3, RED), A(2.14, 2.32, 2.14, 2.8, RED, { dash: true, w: 5 }), A(1, 2.2, 1, 3.55, BLUE), A(3, 2.2, 3, 3.55, BLUE), A(1.15, 3.55, 1.65, 3.08, BLUE), A(2.85, 3.55, 2.35, 3.08, BLUE), A(1.85, 3.35, 0.35, 5.75, RED, { dash: true }), A(1.3, 3.9, 0.85, 5.85, BLUE, { w: 5 })];
+    const dots = [[1, 2.42, 0.95], [2, 2.5, 1.62], [3, 2.55, 2.62], [4, 0.6, 2.75], [5, 1.42, 3.62], [6, 0.62, 4.55], [7, 1.35, 5.2]];
+    let svg = boardSvg({ map: map0, units: [], arrows, flip: false, reveal: true });
+    svg = svg.replace(/<\/svg>$/, `<circle cx="${g.px(2)}" cy="${g.py(2)}" r="34" fill="none" stroke="${BLUE}" stroke-width="5" stroke-dasharray="7 5"/>` + dots.map(([n, x, y]) => `<circle cx="${g.px(x)}" cy="${g.py(y)}" r="14" fill="#fff" stroke="#3a2c14" stroke-width="2.5"/><text x="${g.px(x)}" y="${g.py(y) + 6}" text-anchor="middle" font-size="17" font-weight="800" fill="#3a2c14">${n}</text>`).join("") + "</svg>");
+    return `<div class="card"><h3>史實對照：衛青在這張地圖上怎麼打</h3><p class="sub">藍色箭頭是漢軍，紅色是匈奴；藍色虛線圈是武剛車營，紅色虛線是被擋回、突圍。</p><div style="max-width:440px;margin:6px auto">${svg}</div>
+    <ol class="rep"><li>漢軍車騎一起越過大漠，出塞一千多里，看見單于列陣等著（「見單于兵陳而待」）。</li><li>衛青把武剛車圍成一圈當營壘（「令武剛車自環為營」）。遊戲裡＝中軍兵車結營，守 ×2。</li><li>匈奴衝營，被車營擋回。<span class="sub">（史書沒有記這一段，照段漢中頁 75「殺傷犯陣的敵方騎兵」演繹）</span></li><li>衛青放出五千騎迎擊，匈奴也放出約一萬騎（「縱五千騎往當匈奴，匈奴亦縱可萬騎」）。</li><li>日落時大風起，沙礫打臉、兩軍看不見對方，漢軍把左右兩翼繞到單于兩側（「漢益縱左右翼繞單于」）。</li><li>單于乘六頭騾子、帶幾百壯騎往西北衝出包圍（「直冒漢圍西北馳去」）。</li><li>漢軍輕騎連夜追了兩百多里，沒追到單于，到窴顏山趙信城取匈奴的存糧（「得匈奴積粟食軍」）。</li></ol>
+    <p class="sub">依據：《史記・衛將軍驃騎列傳》；《中國歷代戰爭史》第三冊頁 181–183、附圖三—一〇七；段漢中〈秦漢車、騎戰法研究〉頁 75。圖上的位置是示意，畫在遊戲的棋盤上。</p></div>`;
+  }
   function histVideo(map0) {
     if (!(map0 && (map0.river && map0.river.hist || map0.hist))) return "";
     return `<div class="card histv"><h3>史實說明動畫：這一仗在歷史上是怎麼打的</h3><p class="sub">約 ${MB ? "3 分半" : "2 分 40 秒"}，直接在這個戰場上演出來，有字幕、沒有聲音。可以暫停、一段一段看，也可以拖畫面最下面的進度條跳到任何位置。</p><div class="row"><button class="btn big go" data-hist="1">▶ 播放史實說明動畫</button></div></div>`;
@@ -6538,14 +7178,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     // v：1＝夜裡（濰水壅水），2＝大風揚沙（漠北）
     function night(v) {
       const cv = board.querySelector("canvas");
-      if (cv) cv.style.filter = v === 2 ? "sepia(.5) saturate(1.2) brightness(.82) contrast(.86)" : v ? "brightness(.52) saturate(.75) contrast(1.08)" : "";
+      if (cv) cv.style.filter = v === 2 ? "sepia(.25) saturate(1.1) brightness(.92)" : v ? "brightness(.52) saturate(.75) contrast(1.08)" : "";
       let nd = board.querySelector(".hsnight");
       if (v && !nd) {
         nd = document.createElement("div");
         nd.className = "hsnight";
         board.appendChild(nd);
       } else if (!v && nd) nd.remove();
-      if (nd) nd.style.background = v === 2 ? "rgba(176,128,60,.38)" : "";
+      if (nd) nd.style.background = v === 2 ? "rgba(176,128,60,.16)" : "";
+      stage.storm(v === 2 ? 2 : 0);
     }
     function view(sc, t) {
       if (sc.cam) stage.cam(camFit(camAt(sc.cam, t)));
@@ -6845,7 +7486,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       hit++;
       if (!["half", "destroy", "push"].includes(b.result)) held++;
     }
-    return `${histVideo(map0)}<div class="card"><h3>車守騎攻：雙方各做到了沒有</h3><ul class="rep"><li><b>車守</b>：藍軍的車營挨了 ${hit} 次衝擊，擋下 ${held} 次。${hit ? "" : "這一局沒有人去衝車營。"}</li><li><b>騎攻</b>：側背得手藍軍 ${fin.S.flank.B} 次、紅軍 ${fin.S.flank.R} 次。正面只打得退，要擊潰一軍得從側面或背後打。</li></ul><p class="quote">「大將軍令武剛車自環為營，而縱五千騎往當匈奴。」（《史記・衛將軍驃騎列傳》）</p><p class="quote">衛青「創制『車守騎攻』戰法」，漠北會戰是它的典型戰例。（段漢中〈秦漢車、騎戰法研究〉，頁 75；「車守騎攻」「短兵破陣」是該文的關鍵詞，頁 64）</p></div>`;
+    return `${histCardMB(map0)}${histVideo(map0)}<div class="card"><h3>車守騎攻：雙方各做到了沒有</h3><ul class="rep"><li><b>車守</b>：藍軍的車營挨了 ${hit} 次衝擊，擋下 ${held} 次。${hit ? "" : "這一局沒有人去衝車營。"}</li><li><b>騎攻</b>：側背得手藍軍 ${fin.S.flank.B} 次、紅軍 ${fin.S.flank.R} 次。正面只打得退，要擊潰一軍得從側面或背後打。</li></ul><p class="quote">「大將軍令武剛車自環為營，而縱五千騎往當匈奴。」（《史記・衛將軍驃騎列傳》）</p><p class="quote">衛青「創制『車守騎攻』戰法」，漠北會戰是它的典型戰例。（段漢中〈秦漢車、騎戰法研究〉，頁 75；「車守騎攻」「短兵破陣」是該文的關鍵詞，頁 64）</p></div>`;
   }
   function riverReview(fin) {
     const st = riverStats(fin);
@@ -6902,8 +7543,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       return `<div class="style ${s === "B" ? "sb" : "sr"}"><p>${tag(s)}　<b class="big2">${y.name}</b>　像：${y.like}</p><p>${esc(y.why)}</p>
     <p class="quote">「${y.quote}」（${y.src}）<br><span class="sub">白話：${y.plain}</span></p>${y.west ? `<p class="sub">西方對照：${y.west}</p>` : ""}</div>`;
     }).join("")}</div>
-  <div class="card"><h3>雙方布陣</h3><p>${tag("blue")}　${setupTxt(fin.setups.blue)}</p><p>${tag("red")}　${setupTxt(fin.setups.red)}</p></div>
-  <div class="card"><h3>討論</h3><ul class="rep"><li>這一局第一次側背得手是哪一回合？被打的一方，在前一回合看得出來嗎？</li><li>${CUR_CMD === "lead" ? "每回合只能直接指揮兩軍。你們把命令用在進攻，還是用在應付對方的迂迴？" : CUR_CMD === "free" ? "三軍每回合都能下令。真正的主將做不到，他要靠什麼讓三軍照他的意思作戰？" : "每回合只有一面旗。你們把旗用在進攻，還是用在應付對方的迂迴？"}</li><li>有沒有哪一回合兩軍僵持在同一點？誰先派另一軍去打被咬住的敵軍側面？</li><li>正面的部隊沒有擊潰任何人，它的作用是什麼？</li><li>對方後退的時候，你們怎麼判斷是真退還是佯退？唯一的一次舉旝，用在什麼時機？</li></ul></div>
+  <div class="card"><h3>雙方布陣</h3><p>${tag("blue")}　${setupTxt(fin.setups.blue, "B")}</p><p>${tag("red")}　${setupTxt(fin.setups.red, "R")}</p></div>
+  <div class="card"><h3>討論</h3><ul class="rep"><li>這一局第一次側背得手是哪一回合？被打的一方，在前一回合看得出來嗎？</li><li>${CUR_CMD === "lead" ? "每回合只能直接指揮兩軍。你們把命令用在進攻，還是用在應付對方的迂迴？" : CUR_CMD === "free" ? "三軍每回合都能下令。真正的主將做不到，他要靠什麼讓三軍照他的意思作戰？" : "每回合只有一面旗。你們把旗用在進攻，還是用在應付對方的迂迴？"}</li><li>有沒有哪一回合兩軍僵持在同一點？誰先派另一軍去打被咬住的敵軍側面？</li><li>正面的部隊沒有擊潰任何人，它的作用是什麼？</li>${MB ? "<li>藍軍的車營有沒有把紅軍拖住？紅軍在營前衝擊或僵持的那幾回合，藍軍的兩翼在做什麼？</li><li>大風那三回合雙方都只看得到相鄰一格。誰趁看不見把部隊調到對方側面？被調動的一方，事後看得出來是哪一回合被繞過去的嗎？</li>" : `<li>對方後退的時候，你們怎麼判斷是真退還是佯退？${CUR_CMD === "free" ? "" : "唯一的一次舉旝，用在什麼時機？"}</li>`}</ul></div>
   <details class="card"><summary><b>逐回合戰報</b></summary>${fin.logs.map((l) => reportHtml(l)).join("")}</details>`;
   }
   // 軍事訓練：課堂用單一檔把 train.html 內嵌成 base64（#trainsrc），用 iframe 打開、不換頁（在預覽視窗裡也能玩）；網路版直接開 train.html
@@ -6942,6 +7583,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     ${MB ? `<h3>第一部分：出征前的軍事訓練（一個人玩，約 5 分鐘）</h3>
     <div class="row"><button class="btn" data-train="1">把兵車結成車營，擋住騎兵</button></div>
     <h3>第二部分：對戰。一個人先試玩（對電腦）</h3>` : "<h3>一個人先試玩（對電腦）</h3>"}
+    <div class="row"><span class="sub">電腦的強度：</span>${[["easy", "簡單"], ["std", "標準"]].map(([k, n]) => `<button class="btn pick${AI_PICK === k ? " on" : ""}" data-lvl="${k}">${n}</button>`).join("")}</div>
     <div class="row"><button class="btn bB" data-solo="blue">我當藍軍</button><button class="btn bR" data-solo="red">我當紅軍</button></div>
     ${ART ? '<p class="sub">這一頁是單機試玩版。兩隊各用一台裝置連線的版本，要放在課程網站上才能用。</p>' : `
     <h3>課堂連線</h3>
@@ -6953,8 +7595,18 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const t = e.target.closest("button");
       if (!t) return;
       if (t.dataset.train) openTrain();
-      else if (t.dataset.solo) {
+      else if (t.dataset.lvl) {
+        AI_PICK = t.dataset.lvl;
+        try {
+          localStorage.setItem("cs-ailv", AI_PICK);
+        } catch (er) {
+        }
+        panel.querySelectorAll("[data-lvl]").forEach((b) => b.classList.toggle("on", b.dataset.lvl === AI_PICK));
+      } else if (t.dataset.solo) {
         SOLO = t.dataset.solo;
+        delete AI_LV.B;
+        delete AI_LV.R;
+        AI_LV[SOLO === "blue" ? "R" : "B"] = AI_PICK;
         role = SOLO;
         room = "SOLO";
         boot();
@@ -7097,6 +7749,11 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         }
         i = Math.max(0, Math.min(n - 1, i));
         const r = rd(d, i), lead = CUR_CMD === "lead";
+        if (MB) {
+          const sw = r.log && r.log.storm ? 2 : 0;
+          document.body.classList.toggle("cstorm", !!sw);
+          stage.storm(sw);
+        }
         panel.innerHTML = `<div class="card"><h2>${d.sides.length ? "指揮紀錄與重播" : "重播"}</h2>
         ${povOk(d) ? `<div class="recbar"><b>視角</b><button class="btn" style="${povSt(!pov)}" data-rv="pov:" ${busy ? "disabled" : ""}>全貌</button><button class="btn" style="${povSt(pov === "B")}" data-rv="pov:B" ${busy ? "disabled" : ""}>藍軍當時看到的</button><button class="btn" style="${povSt(pov === "R")}" data-rv="pov:R" ${busy ? "disabled" : ""}>紅軍當時看到的</button></div>${pov ? `<p class="sub">現在是${pov === "B" ? "藍" : "紅"}軍當時的畫面：罩著霧的地方它看不到，虛線框是它以為對方還在的位置。切回「全貌」對照真正的情況。</p>` : ""}` : ""}
         <div class="recbar"><button class="btn" data-rv="prev" ${i === 0 || busy ? "disabled" : ""}>◀ 上一回合</button><b class="num">第 ${r.log.round} 回合</b><span class="sub">共 ${n} 回合</span><button class="btn" data-rv="next" ${i >= n - 1 || busy ? "disabled" : ""}>下一回合 ▶</button></div>
@@ -7267,7 +7924,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     function optLabel(o, short, uid) {
       if (o.build) return short ? "囊沙壅水" : "留在上游山口，囊沙壅水";
       const S = V.v, K = { adv: "前進", diagL: "左斜進", diagR: "右斜進", left: "向左轉、前進", right: "向右轉、前進", rear: "向後轉攻擊", back: "後撤", backL: "向左後退", backR: "向右後退" };
-      if (o.t === "move") return short ? o.k === "back" && o.feint ? "後撤・佯退" : { backL: "左後退", backR: "右後退", left: "左轉前進", right: "右轉前進" }[o.k] || K[o.k] : o.eng ? K[o.k] + "一格，脫離僵持（已經接戰，不算佯退）" : o.k === "back" ? o.feint ? "後撤一格＝佯退（對方若從正面攻擊，會撲空、追上來並陷入陣亂）" : "後撤一格（陣亂中，騙不了對方）" : o.k.startsWith("back") ? K[o.k] + "一格（仍面向原來的方向）" : K[o.k] + "一格";
+      if (o.t === "move") return short ? o.follow ? "跟進" : o.k === "back" && o.feint ? "後撤・佯退" : { backL: "左後退", backR: "右後退", left: "左轉前進", right: "右轉前進" }[o.k] || K[o.k] : o.eng ? K[o.k] + "一格，脫離僵持（已經接戰，不算佯退" + (MB && P.disHit ? "；對手沒一起走開，會被追打折 " + P.disHit : "") + "）" : o.k === "back" ? o.feint ? "後撤一格＝佯退（對方若從正面攻擊，會撲空、追上來並陷入陣亂）" : "後撤一格（陣亂中，騙不了對方）" : o.k.startsWith("back") ? K[o.k] + "一格（仍面向原來的方向）" : o.follow ? K[o.k] + "一格，跟在" + unitName(S.units[o.follow], me) + "後面（它這一回合沒走開，就留在原地）" : K[o.k] + "一格";
       if (o.t === "atk") {
         const m = o.dir === "rear" ? "背後 ×2" : o.dir === "side" ? o.hook ? "側面，但鉤行不吃虧" : "側面 ×1.5" : "正面";
         const tg = S.units[o.tg], tt = terrAt(S, tg.x, tg.y), au = uid ? S.units[uid] : null, notes = [];
@@ -7349,7 +8006,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const cmdBtns = soloHost && !sent ? `<div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${cm === c ? "on" : ""}" data-cmd="${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div>` : "";
       const genPick = cm === "lead" ? `<h3>主將在哪一軍</h3><div class="row">${["L", "M", "R"].map((n) => `<button class="btn pick ${(st.gen || "M") === n ? "on" : ""}" data-gen="${n}">${NM3[n]}</button>`).join("")}</div>
       <p class="sub">主將所在的一軍，每回合都能直接下令。對方看不到你的主將在哪一軍。開戰後要換軍，得花一回合在路上。</p>` : "";
-      return `${mapCard(V && V.map, mapBtns)}${cmdCard(cm, cmdBtns)}<div class="card"><h2>秘密布陣</h2><p class="sub">對方只知道你們的總兵力（${CARN({ side: me })} 6 ${CARU({ side: me })}、${INFW} 180 ${INFU}），看不到怎麼分配。</p>
+      return `${mapCard(V && V.map, mapBtns)}${cmdCard(cm, cmdBtns)}${MB ? `<div class="card">${matchupHtml()}</div>` : ""}<div class="card"><h2>秘密布陣</h2><p class="sub">對方只知道你們的總兵力（${CARN({ side: me })} 6 ${CARU({ side: me })}、${INFW} 180 ${INFU}），看不到怎麼分配。</p>
       <h3>${CARN({ side: me })} 6 ${CARU({ side: me })}放在哪一軍</h3><div class="row">${["L", "M", "R"].map((n) => `<button class="btn pick ${st.car === n ? "on" : ""}" data-car="${n}">${NM3[n]}</button>`).join("")}</div>
       <p class="sub">${CARN({ side: me })}：衝非方陣的${INFW} ×${P.carVsLoose}；撞上方陣只剩一半。${isCampable({ type: "car", side: me }) ? `下「固守」令就結成車營：防守 ×${P.campDef}，四面都是車、沒有側背。` : ""}</p>
       ${genPick}
@@ -7375,7 +8032,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const gh of S.ghosts || []) if (gh.lost) sit.push(["warn", `${(gh.side === "B" ? "藍" : "紅") + NM3[gh.nm]}不知去向：上次看到它的地方已經沒有人了`]);
       if (S.vis) {
         const far = (S.ghosts || []).filter((gh) => gh.far && !gh.lost);
-        sit.push(["ok", far.length ? `每一軍只看得到兩步以內（站在高地上三步）。對方有 ${far.length} 軍在視野外：虛線框是上次看到它的位置，現在不一定還在那裡` : "每一軍只看得到兩步以內（站在高地上三步）；罩著霧的地方，有沒有敵軍都看不到"]);
+        sit.push(["ok", far.length ? `${stormOn(S) ? "大風揚沙，每一軍只看得到相鄰一格，高地上也一樣" : "每一軍只看得到兩步以內（站在高地上三步）"}。對方有 ${far.length} 軍在視野外：虛線框是上次看到它的位置，現在不一定還在那裡` : (stormOn(S) ? "大風揚沙，每一軍只看得到相鄰一格" : "每一軍只看得到兩步以內（站在高地上三步）") + "；罩著霧的地方，有沒有敵軍都看不到"]);
       }
       if (S.dam && damOf(S) && !damOf(S).side) {
         // 誰都能佔的上游山口：站上去的一方才看得到壅水；不知情的一方只知道河水變淺了
@@ -7438,7 +8095,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
           const isOn = (p) => x.flag && p.k === x.k && (p.k !== "form" || p.form === ui.flags[u.nm].form);
           const bt = (p, txt, cls = "") => `<button class="btn op ${cls} ${isOn(p) ? "on" : ""}" data-op="${p.i}">${txt}</button>`;
           const grp = (title, list, f) => list.length ? `<div class="opg"><span>${title}</span><div>${list.map(f).join("")}</div></div>` : "";
-          h += `<div class="ops">${u.eng ? '<div class="sub">僵持中：兩軍在同一點上咬住了，不能轉向、變陣或橫移，只能猛攻、守住，或往後脫離。正面硬拚很難分出勝負；讓另一軍從側面或背後打它，才打得垮。</div>' : ""}${ops.filter((p) => p.t === "atk").map((p) => bt(p, optLabel(p, false, id), "atk wide")).join("")}
+          h += `<div class="ops">${u.eng ? '<div class="sub">僵持中：兩軍在同一點上咬住了，不能轉向、變陣或橫移，只能猛攻、守住，或往後脫離' + (MB && P.disHit ? '（對手沒有一起走開，會被追打、折 ' + P.disHit + '）' : '') + '。正面硬拚很難分出勝負；讓另一軍從側面或背後打它，才打得垮。</div>' : ""}${ops.filter((p) => p.t === "atk").map((p) => bt(p, optLabel(p, false, id), "atk wide")).join("")}
           ${grp("移動", ops.filter((p) => p.t === "move"), (p) => bt(p, optLabel(p, true)))}
           ${ops.some((p) => p.k === "back" && p.feint) ? '<div class="sub">後撤・佯退：對方這一回合若從正面攻擊它，會撲空、追上來並陷入陣亂。</div>' : ""}
           ${grp("原地轉向", ops.filter((p) => p.t === "turn"), (p) => bt(p, { turnL: "原地左轉", turnR: "原地右轉", turnB: "原地後轉" }[p.k]))}
@@ -7684,7 +8341,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (v.phase === "setup" && !SEEN_INTRO[CUR_CMD]) {
         // 一開局先講清楚：為什麼不能同時指揮三軍
         SEEN_INTRO[CUR_CMD] = 1;
-        modal(cmdIntro(CUR_CMD), "知道了，開始布陣");
+        modal(cmdIntro(CUR_CMD) + matchupHtml(), "知道了，開始布陣");
       }
       stage.setMap(CUR_MAP);
       if (newGame2 && v.phase === "setup" && v.mySetup) setup = JSON.parse(JSON.stringify(v.mySetup));
@@ -7735,7 +8392,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       document.body.classList.toggle("entry", !master);
       if (!master) {
         stage.clear();
-        panel.innerHTML = `<div class="card"><h2>掃條碼加入</h2><p class="sub">這一頁不會顯示任何一方的部署。紅藍兩隊各用一台裝置掃自己的條碼；兩隊在不同教室時，把條碼下面的網址傳給那一隊也可以。</p>${qrBlock()}</div>
+        panel.innerHTML = `<div class="card"><h2>掃條碼加入</h2><p class="sub">這一頁不會顯示任何一方的部署。紅藍兩隊各用一台裝置掃自己的條碼；兩隊在不同教室時，把條碼下面的網址傳給那一隊也可以。</p>${qrBlock()}</div>${MB ? trainQr() : ""}
         <div class="card">${controls()}
         <div class="row"><button class="btn" data-a="master">進入主控畫面（看得到雙方部署，不要投影）</button></div></div>${cmdCard(H.cmd || DEF_CMD)}`;
         return;
@@ -7744,7 +8401,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (review.active && review.render()) return;
       const last = H.logs.length ? H.logs[H.logs.length - 1] : null;
       let extra = "";
-      if (H.phase === "setup") extra = `<p><b>指揮方式</b>：${CMDN[H.cmd || DEF_CMD]}</p><div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${(H.cmd || DEF_CMD) === c ? "on" : ""}" data-a="cmd-${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div><p class="sub">自由指揮（預設）：三軍每回合都能下令。主將親率：主將所在的一軍，再對另一軍下令，第三軍照方案。金鼓一旗：只有一面旗，其餘只聽金鼓。開戰後不能換。</p><p><b>地形</b>：${H.map && H.map.river ? `${H.map.name}（河川）：${riverGoal(H.map)}${damGoal(H.map)}` : mapKinds(H.map).length ? mapKinds(H.map).map((k) => TERRAIN[k].name).join("、") + "（隨機）" : "純平原"}</p><div class="row"${ONLY ? ' style="display:none"' : ""}><button class="btn" data-a="map-random">換一張地圖</button><button class="btn" data-a="map-plain">純平原</button><button class="btn ${H.mapMode === "river" ? "on" : ""}" data-a="map-river">河川：泓水（藍軍渡河）</button><button class="btn ${H.mapMode === "river2" ? "on" : ""}" data-a="map-river2">河川：夾水而陳</button><button class="btn ${H.mapMode === "river3" ? "on" : ""}" data-a="map-river3">河川：濰水舊版（藍軍一開始就有堰）</button><button class="btn ${H.mapMode === "river4" ? "on" : ""}" data-a="map-river4">河川：夾水對陣（雙方條件相同；同學的畫面不會出現戰役名稱）</button></div>${ONLY ? "" : '<p class="sub">換地圖後，已送出的布陣仍然有效；同學的畫面會立刻換成新地形，可以請他們再調整。</p>'}<p>${tag("blue")}　${H.setups.blue ? setupTxt(H.setups.blue) : "尚未送出"}</p><p>${tag("red")}　${H.setups.red ? setupTxt(H.setups.red) : "尚未送出"}</p><div class="row"><span>回合上限</span><button class="btn rnd" data-a="max-">－</button><b class="num">${H.maxRounds}</b><button class="btn rnd" data-a="max+">＋</button></div>`;
+      if (H.phase === "setup") extra = `<p><b>指揮方式</b>：${CMDN[H.cmd || DEF_CMD]}</p><div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${(H.cmd || DEF_CMD) === c ? "on" : ""}" data-a="cmd-${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div><p class="sub">自由指揮（預設）：三軍每回合都能下令。主將親率：主將所在的一軍，再對另一軍下令，第三軍照方案。金鼓一旗：只有一面旗，其餘只聽金鼓。開戰後不能換。</p><p><b>地形</b>：${H.map && H.map.river ? `${H.map.name}（河川）：${riverGoal(H.map)}${damGoal(H.map)}` : mapKinds(H.map).length ? mapKinds(H.map).map((k) => TERRAIN[k].name).join("、") + "（隨機）" : "純平原"}</p><div class="row"${ONLY ? ' style="display:none"' : ""}><button class="btn" data-a="map-random">換一張地圖</button><button class="btn" data-a="map-plain">純平原</button><button class="btn ${H.mapMode === "river" ? "on" : ""}" data-a="map-river">河川：泓水（藍軍渡河）</button><button class="btn ${H.mapMode === "river2" ? "on" : ""}" data-a="map-river2">河川：夾水而陳</button><button class="btn ${H.mapMode === "river3" ? "on" : ""}" data-a="map-river3">河川：濰水舊版（藍軍一開始就有堰）</button><button class="btn ${H.mapMode === "river4" ? "on" : ""}" data-a="map-river4">河川：夾水對陣（雙方條件相同；同學的畫面不會出現戰役名稱）</button></div>${ONLY ? "" : '<p class="sub">換地圖後，已送出的布陣仍然有效；同學的畫面會立刻換成新地形，可以請他們再調整。</p>'}<p>${tag("blue")}　${H.setups.blue ? setupTxt(H.setups.blue, "B") : "尚未送出"}</p><p>${tag("red")}　${H.setups.red ? setupTxt(H.setups.red, "R") : "尚未送出"}</p><div class="row"><span>回合上限</span><button class="btn rnd" data-a="max-">－</button><b class="num">${H.maxRounds}</b><button class="btn rnd" data-a="max+">＋</button></div>`;
       if (H.phase === "play") extra = (H.S.gen ? `<p class="sub">主將位置：${["blue", "red"].map((s) => SN[s] + (H.S.gen[SK[s]].at ? "在" + NM3[H.S.gen[SK[s]].at] : "轉移中")).join("；")}</p>` : "") + ["blue", "red"].map((s) => `<p>${tag(s)}　${H.ords[s] ? esc(ordTxt(s, H.ords[s])) : "尚未下令"}</p>`).join("");
       panel.innerHTML = `<div class="card">${controls()}${extra}
       <div class="row"><button class="btn" data-a="bot-blue">電腦代下：藍軍</button><button class="btn" data-a="bot-red">電腦代下：紅軍</button></div>
