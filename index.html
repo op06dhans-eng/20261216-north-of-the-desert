@@ -4415,7 +4415,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const g of Object.values(G)) {
         const c = Math.cos(g.yaw), s = Math.sin(g.yaw), jig = g.dis ? 1 : g.shake || 0;
         {
-          const fz = -(g.ext[1] - 1.2);
+          // 結車營時，大旗立在車圈正中央
+          const fz = g.camped ? 0 : -(g.ext[1] - 1.2);
           g.flag.position.set(g.x + fz * s, heightAt(g.x + fz * s, g.z + fz * c), g.z + fz * c);
           g.flag.rotation.y = cam.yaw;
           g.flag.cloth.rotation.y = Math.sin(clock * 2 + g.x) * 0.12;
