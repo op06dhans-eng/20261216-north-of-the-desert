@@ -3437,9 +3437,25 @@ input[type=checkbox]{width:22px;height:22px}
         g.dis = !!u.dis;
         g.u = u;
         g.gone = false;
+        if (g.cars.length) setCamp(g, !!u.camp);
       }
       for (const id of Object.keys(G)) if (!seen[id]) removeGroup(id);
       repaint();
+    }
+    // 結車營：兵車沿著一圈排開，車身順著圓周、一輛接一輛圍成車牆（武剛車自環為營）；拆營就回到原本的三排兩列
+    const campRing = (n) => Array.from({ length: n }, (_, k) => {
+      const a = k / n * TAU, r = Math.max(5.5, n * 1.25);
+      return [Math.sin(a) * r, Math.cos(a) * r, a + Math.PI / 2];
+    });
+    function setCamp(g, on) {
+      if (!!g.camped === on) return;
+      g.camped = on;
+      const live = g.cars.filter((c) => !c.fall), L = (on ? campRing : carLayout)(live.length);
+      live.forEach((c, k) => {
+        c.tlx = L[k][0];
+        c.tlz = L[k][1];
+        c.try = on ? L[k][2] : 0;
+      });
     }
     function removeGroup(id) {
       const g = G[id];
@@ -3477,7 +3493,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         g.cars = g.cars.filter((c) => !c.fall);
         // 剩下的戰車往前補位，重新排好
         if (lost && g.cars.length) {
-          const L = carLayout(g.cars.length);
+          const L = (g.camped ? campRing : carLayout)(g.cars.length);
           g.cars.slice().sort((a, b) => b.lz - a.lz || a.lx - b.lx).forEach((c, k) => {
             c.tlx = L[k][0];
             c.tlz = L[k][1];
@@ -4360,7 +4376,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
           car.g.position.z = car.z;
           const run = (g.moving || g.atk) && !(car.fall > 0), fast = run && (g.rush || g.atk), gp = clock * (fast ? 15 : 10) + car.ph;
           car.g.position.y = heightAt(car.x, car.z) + (car.fall > 1.8 ? -(car.fall - 1.8) * 2.5 : 0) + (fast ? Math.abs(Math.sin(gp * 0.5)) * 0.07 : 0);
-          car.g.rotation.y = g.yaw + jig * Math.sin(car.lx) * 0.25 + (g.atk && !g.moving ? Math.sin(clock * 1.9 + car.ph + 0.8) * 0.07 : 0);
+          if (car.try != null) car.ry = (car.ry || 0) + (car.try - (car.ry || 0)) * Math.min(1, dt * 2.2);
+          car.g.rotation.y = g.yaw + (car.ry || 0) + jig * Math.sin(car.lx) * 0.25 + (g.atk && !g.moving ? Math.sin(clock * 1.9 + car.ph + 0.8) * 0.07 : 0);
           if (run) {
             const sp = g.back ? -1 : 1;
             for (const w of car.wheels) w.rotation.x += dt * (fast ? 10 : 5) * sp;
