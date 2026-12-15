@@ -6408,7 +6408,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       }
     }
     // 名牌和戰場上的字，換成史實的稱呼
-    const names = (t) => MB ? t.replace(/紅中軍/g, "單于本部").replace(/藍軍/g, "漢軍").replace(/紅軍/g, "匈奴").replace(/藍(左|中|右)軍/g, "漢$1軍").replace(/紅(左|中|右)軍/g, "匈奴$1軍").replace(/我(左|中|右)軍/g, "漢$1軍").replace("紅中軍", "單于本部") : t.replace(/藍軍/g, "漢軍").replace(/紅軍/g, "楚軍").replace(/藍(左|中|右)軍/g, "漢$1軍").replace(/紅(左|中|右)軍/g, "楚$1軍").replace(/我(左|中|右)軍/g, "漢$1軍").replace("河・往北流", "濰水・往北流");
+    const names = (t) => MB ? t.replace(/紅(軍)?中軍/g, "單于本部").replace(/藍軍/g, "漢軍").replace(/紅軍/g, "匈奴").replace(/藍(左|中|右)軍/g, "漢$1軍").replace(/紅(左|中|右)軍/g, "匈奴$1軍").replace(/我(左|中|右)軍/g, "漢$1軍").replace("紅中軍", "單于本部") : t.replace(/藍軍/g, "漢軍").replace(/紅軍/g, "楚軍").replace(/藍(左|中|右)軍/g, "漢$1軍").replace(/紅(左|中|右)軍/g, "楚$1軍").replace(/我(左|中|右)軍/g, "漢$1軍").replace("河・往北流", "濰水・往北流");
     const fix = (n) => {
       if (n.nodeType === 3) {
         const t = names(n.nodeValue);

@@ -1,6 +1,6 @@
 // 史實動畫錄影（虛擬時鐘）：從第 FROM 段播到第 TO 段結束，每 1/24 秒一格 JPEG
 const puppeteer = require('/tmp/cs/node_modules/puppeteer-core'); const fs = require('fs');
-const FROM = +process.argv[2] || 3, TO = +process.argv[3] || 8, OUT = '/tmp/vid5';
+const FROM = +process.argv[2] || 3, TO = +process.argv[3] || 8, OUT = process.argv[4] || '/tmp/vid5';
 (async () => {
   const b = await puppeteer.launch({ protocolTimeout: 3600000, executablePath: '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage(); await p.setViewport({ width: 1280, height: 720 });
