@@ -3349,6 +3349,95 @@ input[type=checkbox]{width:22px;height:22px}
       g.add(sh);
       return { g, wheels, legs, horses, ph: rand(0, 6.28), sg: 0 };
     }
+    // 史實動畫專用：單于帶幾百壯騎往西北突圍（《史記・衛將軍驃騎列傳》「單于遂乘六驘，壯騎可數百，直冒漢圍西北馳去」）
+    // 平常不建、不顯示；fx("escape", t) 依時間 t（毫秒）擺位置，所以拖進度條也對得上
+    let escG = null;
+    function escBuild() {
+      const root = new T.Group(), riders = [], C = TEAMC.R;
+      scene.add(root);
+      const mk = (hc, ox, oz, lead) => {
+        const g = new T.Group();
+        g.scale.setScalar(FS * (lead ? 1.12 : 1));
+        g.add(new T.Mesh(horseGeo(hc), VCMAT));
+        const legs = [];
+        [[0.2, 0.7], [-0.2, 0.7], [0.2, -0.7], [-0.2, -0.7]].forEach(([x, z]) => {
+          const p = new T.Group();
+          p.position.set(x, 0.95, z);
+          p.add(new T.Mesh(legGeo(hc), VCMAT));
+          g.add(p);
+          legs.push(p);
+        });
+        block(0.86, 0.1, 1.15, lead ? 0xd6a94e : C.chest, 0, 1.62, -0.1, g);
+        block(0.16, 0.55, 0.5, C.legs, -0.38, 1.5, 0.05, g);
+        block(0.16, 0.55, 0.5, C.legs, 0.38, 1.5, 0.05, g);
+        block(0.56, 0.62, 0.36, lead ? 0x8e1a10 : C.torso, 0, 2.02, -0.05, g);
+        block(0.16, 0.5, 0.16, C.arms, -0.36, 2.05, 0.15, g);
+        block(0.16, 0.5, 0.16, C.arms, 0.36, 2.05, 0.15, g);
+        block(0.38, 0.38, 0.38, 14659716, 0, 2.52, -0.05, g);
+        block(0.46, 0.2, 0.46, lead ? 0x2a1a10 : C.helm, 0, 2.78, -0.05, g);
+        if (lead) {
+          block(0.12, 0.3, 0.12, 0xd6a94e, 0, 3.0, -0.05, g);
+          const cape = block(0.72, 1.0, 0.07, 0xa82a1e, 0, 1.85, -0.32, g);
+          cape.rotation.x = 0.45;
+        } else block(0.05, 2.4, 0.05, 3810840, 0.42, 2.4, 0.3, g);
+        const sh = new T.Mesh(geoShadow, shadowMat);
+        sh.scale.set(1.3, 1, 2.6);
+        sh.position.y = 0.04;
+        g.add(sh);
+        root.add(g);
+        riders.push({ g, legs, ox, oz, ph: (ox * 7.3 + oz * 3.1) % 6.28 });
+      };
+      mk(15527116, 0, 0, true);
+      const OFF = [[-3.2, -2.5], [3.2, -2.2], [-2, 3.4], [2.2, 3.2], [0, -4.6], [-5.6, 0.6], [5.4, 0.8], [-4.4, -5.6], [4.6, -5.2], [-1.6, -8.2], [2, -8.6], [-6.8, -3.6], [6.6, -3.4], [0.4, 6], [-3.8, 6.4], [3.6, 6.6], [-7.4, 3.2], [7.2, 3.4], [-5.4, 9], [5.2, 9.2], [-8.6, -7.6], [8.4, -7.2], [0, 10.4], [-2.4, -11.4]];
+      OFF.forEach(([x, z], k) => mk(HORSEC.R[k % 4], x, z, false));
+      // 頭上的名牌「單于」
+      const cv = document.createElement("canvas");
+      cv.width = 256;
+      cv.height = 96;
+      const c2 = cv.getContext("2d");
+      c2.fillStyle = "rgba(120,20,12,.92)";
+      c2.fillRect(0, 0, 256, 96);
+      c2.strokeStyle = "#f1d48a";
+      c2.lineWidth = 6;
+      c2.strokeRect(5, 5, 246, 86);
+      c2.fillStyle = "#fff4d8";
+      c2.font = '900 60px "Noto Sans TC","Noto Serif TC",sans-serif';
+      c2.textAlign = "center";
+      c2.textBaseline = "middle";
+      c2.fillText("單于", 128, 52);
+      const tag = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), depthTest: false, transparent: true }));
+      tag.scale.set(13, 4.9, 1);
+      tag.renderOrder = 999;
+      root.add(tag);
+      return { root, riders, tag };
+    }
+    // 從小丘（單于本部）出發，往西北（畫面左上、地圖外）衝出去
+    const ESC = { t0: 3200, ms: 9500, x0: () => wx(1.72), z0: () => wz(3.62), x1: () => wx(-1.7), z1: () => wz(7.6) };
+    function escPose(t) {
+      const E = escG, k0 = Math.max(0, Math.min(1, (t - ESC.t0) / ESC.ms)), k = k0 * k0 * (2.2 - 1.2 * k0);
+      E.root.visible = k0 < 1;
+      if (!E.root.visible) return;
+      const x0 = ESC.x0(), z0 = ESC.z0(), dx = ESC.x1() - x0, dz = ESC.z1() - z0, yaw = Math.atan2(dx, dz), run = t > ESC.t0 ? 1 : 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+      let lx = 0, lz = 0, ly = 0;
+      for (const r of E.riders) {
+        // 隊形跟著行進方向轉：ox 左右、oz 前後
+        const x = x0 + dx * k + r.ox * cy + r.oz * sy, z = z0 + dz * k - r.ox * sy + r.oz * cy, a = t / 1e3 * 13 + r.ph;
+        const y = Math.max(0, heightAt(x, z)) + (run ? Math.abs(Math.sin(a)) * 0.35 : 0);
+        r.g.position.set(x, y, z);
+        r.g.rotation.y = run ? yaw : yaw * 0.3 + 3.14 * 0.7;
+        const sw = run ? Math.sin(a) * 0.75 : 0;
+        r.legs[0].rotation.x = sw;
+        r.legs[1].rotation.x = -sw * 0.8;
+        r.legs[2].rotation.x = -sw;
+        r.legs[3].rotation.x = sw * 0.8;
+        if (r === E.riders[0]) {
+          lx = x;
+          lz = z;
+          ly = y;
+        }
+      }
+      E.tag.position.set(lx, ly + 9, lz);
+    }
     const G = {};
     window.__G = G;
     window.__IM = IM;
@@ -4532,6 +4621,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         intro = null;
         Object.assign(cam, o);
       },
+      // 史實動畫的額外畫面：name＝"escape"（單于突圍）；不給就收起來
+      fx(name, t) {
+        if (name !== "escape") {
+          if (escG) escG.root.visible = false;
+          return;
+        }
+        if (!escG) escG = escBuild();
+        escPose(t || 0);
+      },
       rotate(d) {
         intro = null;
         cam.yaw += d;
@@ -4959,6 +5057,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         if (mode !== "3d" || !ensure3()) return;
         if (o) sc.camSet(o);
         else sc.resetCam();
+      },
+      fx(name, t) {
+        if (mode === "3d" && sc) sc.fx(name, t);
       },
       async play(lastRound, post, base, ctl) {
         // 河會變的地圖：演出時用這一回合開始前的河，演完換成結束時的河
@@ -6260,7 +6361,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
   // 史實說明動畫（課後播）：用遊戲自己的戰場把這一仗從頭演一遍，不靠影片檔，沒有網路也能播。只有照史實排的地圖才有
   function histVideo(map0) {
     if (!(map0 && (map0.river && map0.river.hist || map0.hist))) return "";
-    return `<div class="card histv"><h3>史實說明動畫：這一仗在歷史上是怎麼打的</h3><p class="sub">約 ${MB ? "3 分鐘" : "2 分 40 秒"}，直接在這個戰場上演出來，有字幕、沒有聲音。可以暫停、一段一段看，也可以拖畫面最下面的進度條跳到任何位置。</p><div class="row"><button class="btn big go" data-hist="1">▶ 播放史實說明動畫</button></div></div>`;
+    return `<div class="card histv"><h3>史實說明動畫：這一仗在歷史上是怎麼打的</h3><p class="sub">約 ${MB ? "3 分半" : "2 分 40 秒"}，直接在這個戰場上演出來，有字幕、沒有聲音。可以暫停、一段一段看，也可以拖畫面最下面的進度條跳到任何位置。</p><div class="row"><button class="btn big go" data-hist="1">▶ 播放史實說明動畫</button></div></div>`;
   }
   var HS = (() => {
     const Q = (t) => `<span class="q">${t}</span>`, F = 1e3 / 24;
@@ -6276,42 +6377,46 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         cap: [[0, "南邊的藍軍是<b>漢軍</b>：大將軍<b>衛青</b>率五萬騎出定襄，北越大漠去找匈奴單于"], [5200, "遊戲裡的中軍兵車，就是衛青帶著的<b>武剛車</b>；左右兩翼是騎兵"], [10600, "北邊的紅軍是<b>匈奴單于本部</b>。單于把輜重移到遠處，精兵在大漠北邊等著漢軍" + Q("（「乃悉遠北其輜重，皆以精兵待幕北」）")]] },
       { title: "二、車騎同速越漠", k: 1, lead: 24, tail: 150,
         cam: [[0, { yaw: 0.25, pitch: 0.5, dist: 140, tx: 0, tz: 30 }], [9000, { yaw: 0.1, pitch: 0.55, dist: 150, tx: 0, tz: 22 }]],
-        cap: [[0, "兵車走中間，兩翼騎兵和兵車並肩前進：車騎同速，一起越過大漠（段漢中，頁 75）"], [4200, "走在主力兩側的部隊，美軍教範叫<b>側翼警戒</b>：和主力同步前進、擋在主力與敵人之間（附圖三—一〇六的縱隊＋左右警戒）"], [9500, "另有前將軍李廣、右將軍趙食其兩軍改走東道，沒有嚮導，迷了路，沒趕上會戰" + Q("（附圖三—一〇七註：「前右軍失道未參加會戰」）")]] },
+        cap: [[0, "兵車走中間，兩翼騎兵和兵車並肩前進：車騎同速，一起越過大漠（段漢中，頁 75）"], [4200, "走在主力兩側的部隊，美軍教範叫<b>側翼警戒</b>：和主力同步前進、擋在主力與敵人之間（附圖三—一〇六的縱隊＋左右警戒）"], [9500, "另有前將軍李廣、右將軍趙食其兩軍被派走東道：路遠、水草少，又沒有嚮導，迷了路，沒趕上會戰" + Q("（「軍亡導，或失道，後大將軍」）")]] },
       { title: "三、武剛車自環為營", k: 2, lead: 24, tail: 130,
         cam: [[0, { yaw: 0.1, pitch: 0.55, dist: 150, tx: 0, tz: 22 }], [4000, { yaw: 0.35, pitch: 0.48, dist: 95, tx: 0, tz: 22 }], [9000, { yaw: 0.45, pitch: 0.46, dist: 90, tx: 0, tz: 20 }]],
-        cap: [[0, "出塞一千多里，看見單于的大軍列陣以待"], [2800, "衛青先把兵車圍成一圈" + Q("（「於是大將軍令武剛車自環為營」）")], [6800, "遊戲裡：藍軍兵車下「固守」就是結車營，防守 ×2，四面都算正面"]] },
+        cap: [[0, "出塞一千多里，看見單于的大軍列陣以待" + Q("（「見單于兵陳而待」）")], [2800, "衛青先把兵車圍成一圈，防敵軍突襲" + Q("（「於是大將軍令武剛車自環為營」）")], [6800, "遊戲裡：藍軍兵車下「固守」就是結車營，防守 ×2，四面都算正面"]] },
       { title: "三、武剛車自環為營", k: 3, lead: 12, tail: 70,
         cam: [[0, { yaw: 0.45, pitch: 0.46, dist: 90, tx: 0, tz: 20 }], [5000, { yaw: 0.2, pitch: 0.5, dist: 105, tx: 0, tz: 12 }]],
         cap: [[0, "單于的騎兵壓上來，對著車營"]] },
       { title: "四、衝營不下", k: 4, lead: 20, tail: 150,
         cam: [[0, { yaw: 0.2, pitch: 0.5, dist: 105, tx: 0, tz: 12 }], [3000, { yaw: 0.55, pitch: 0.4, dist: 70, tx: 0, tz: 16 }], [10000, { yaw: 0.65, pitch: 0.38, dist: 68, tx: 0, tz: 16 }]],
-        cap: [[0, "匈奴騎兵正面衝向車營"], [3400, "車營守 ×2：衝上來的騎兵被打退，折了一半；車營不動"], [7600, "這就是<b>車守</b>：車不是拿來衝的，是築成野戰工事，讓騎兵衝不進來（段漢中，頁 75、79）"]] },
+        cap: [[0, "匈奴騎兵正面衝向車營"], [3400, "車營守 ×2：衝上來的騎兵被打退，折了一半；車營不動（史書沒記匈奴衝營，這段照段漢中頁 75「殺傷犯陣的敵方騎兵」演出）"], [7600, "這就是<b>車守</b>：車不是拿來衝的，是築成野戰工事，讓騎兵衝不進來（段漢中，頁 75、79）"]] },
       { title: "五、縱騎出擊", k: 5, lead: 16, tail: 40,
         cam: [[0, { yaw: 0.3, pitch: 0.55, dist: 130, tx: 0, tz: 14 }], [5000, { yaw: 0.2, pitch: 0.58, dist: 140, tx: 0, tz: 6 }]],
         cap: [[0, "營守住了，衛青放出五千騎迎擊，匈奴也放出約一萬騎" + Q("（「而縱五千騎往當匈奴。匈奴亦縱可萬騎」）")]] },
       { title: "五、縱騎出擊", k: 6, lead: 10, tail: 110,
         cam: [[0, { yaw: 0.2, pitch: 0.58, dist: 140, tx: 0, tz: 6 }], [8000, { yaw: 0.1, pitch: 0.6, dist: 150, tx: 0, tz: 0 }]],
-        cap: [[0, "兩翼騎兵排成錐行，正面打退匈奴的兩翼：<b>騎攻</b>"], [4000, "正面只打得退、打不垮。單于本部還守在中央的小丘上"]] },
+        cap: [[0, "兩翼騎兵排成錐行，正面打退匈奴的兩翼：<b>騎攻</b>（原文只說「戰而匈奴不利」，怎麼打是遊戲演出）"], [4000, "正面只打得退、打不垮。單于本部還守在中央的小丘上"]] },
       { title: "六、大風起，兩翼繞單于", k: 7, storm: true, lead: 30, tail: 90,
         cam: [[0, { yaw: 0.1, pitch: 0.6, dist: 150, tx: 0, tz: 0 }], [6000, { yaw: 0.35, pitch: 0.5, dist: 110, tx: 0, tz: 0 }]],
         cap: [[0, "天快黑時，忽然颳起大風，沙礫打在臉上，兩軍看不見對方" + Q("（「會日且入，大風起，沙礫擊面，兩軍不相見」）")], [5200, "漢軍趁機把兩翼轉到單于的左右兩側" + Q("（「漢益縱左右翼繞單于」）")]] },
-      { title: "六、大風起，兩翼繞單于", k: 8, storm: true, lead: 20, tail: 200,
-        cam: [[0, { yaw: 0.35, pitch: 0.5, dist: 110, tx: 0, tz: 0 }], [3000, { yaw: 0.9, pitch: 0.42, dist: 80, tx: 0, tz: 0 }], [14000, { yaw: 1.1, pitch: 0.4, dist: 86, tx: 0, tz: 0 }]],
-        cap: [[0, "兩翼從左右同時打單于本部：側面 ×1.5，一擊潰散"], [4200, "單于看漢兵多、士馬還強，打不下去" + Q("（「單于視漢兵多，而士馬尚彊」）")], [8800, "他坐上六匹騾子拉的車，只帶幾百名壯騎，往西北衝出包圍走了" + Q("（「遂乘六騾，壯騎可數百，直冒漢圍西北馳去」）")]] },
-      { title: "七、追到趙信城", k: 9, lead: 16, tail: 30,
+      { title: "七、單于突圍", at: 7, storm: true, fx: "escape", tail: 330, max: 340,
+        cam: [[0, { yaw: 0.35, pitch: 0.5, dist: 110, tx: 0, tz: 0 }], [3000, { yaw: 0.15, pitch: 0.46, dist: 80, tx: -4, tz: -8 }], [13500, { yaw: -0.35, pitch: 0.44, dist: 105, tx: -42, tz: -52 }]],
+        cap: [[0, "包圍還沒合攏，天也快黑了。單于看漢兵多、士馬還強，打不下去" + Q("（「單于視漢兵多，而士馬尚彊，戰而匈奴不利」）")], [4600, "他乘著六頭騾子，只帶幾百名壯騎，往西北衝出漢軍的包圍" + Q("（「薄莫，單于遂乘六驘，壯騎可數百，直冒漢圍西北馳去」）")], [9400, "單于已經走了，漢軍還不知道，單于本部仍留在小丘上" + Q("（《中國歷代戰爭史》頁 182）")]] },
+      { title: "八、黑夜混戰", k: 8, night: true, lead: 20, tail: 230,
+        cam: [[0, { yaw: 0.35, pitch: 0.5, dist: 110, tx: 0, tz: 0 }], [3000, { yaw: 0.9, pitch: 0.42, dist: 80, tx: 0, tz: 0 }], [15000, { yaw: 1.1, pitch: 0.4, dist: 86, tx: 0, tz: 0 }]],
+        cap: [[0, "天黑了，兩翼從左右同時打單于本部：側面 ×1.5，遊戲裡算成一擊潰散"], [4200, "黑暗中兩軍纏鬥，雙方死傷差不多" + Q("（「時已昏，漢匈奴相紛挐，殺傷大當」；索隱：「所殺傷大略相當」）")], [9800, "漢軍抓到俘虜，才知道單于天還沒黑就走了" + Q("（「漢軍左校捕虜言單于未昏而去」）")]] },
+      { title: "九、追到趙信城", k: 9, night: true, lead: 16, tail: 60,
         cam: [[0, { yaw: 0.6, pitch: 0.5, dist: 140, tx: 0, tz: -10 }], [4000, { yaw: 0.2, pitch: 0.55, dist: 150, tx: 0, tz: -20 }]],
-        cap: [[0, "匈奴兵四散，漢軍連夜追擊"]] },
-      { title: "七、追到趙信城", k: 10, lead: 6, tail: 20,
+        cap: [[0, "漢軍立刻派輕騎連夜追，衛青率主力跟在後面；匈奴兵也四散了" + Q("（「因發輕騎夜追之，大將軍軍因隨其後。匈奴兵亦散走」）")]] },
+      { title: "九、追到趙信城", k: 10, lead: 6, tail: 60,
         cam: [[0, { yaw: 0.2, pitch: 0.55, dist: 150, tx: 0, tz: -20 }], [3000, { yaw: 0.1, pitch: 0.5, dist: 140, tx: 0, tz: -36 }]],
-        cap: [[0, "一直追了兩百多里"]] },
-      { title: "七、追到趙信城", k: 11, lead: 6, tail: 170,
+        cap: [[0, "追到天亮，走了兩百多里，還是沒追到單于" + Q("（「遲明，行二百餘里，不得單于」）")]] },
+      { title: "九、追到趙信城", k: 11, lead: 6, tail: 170,
         cam: [[0, { yaw: 0.1, pitch: 0.5, dist: 140, tx: 0, tz: -36 }], [6000, { yaw: -0.2, pitch: 0.4, dist: 110, tx: 0, tz: -70 }]],
         cap: [[0, "追到窴顏山下的趙信城，拿到匈奴囤的糧食，讓軍隊吃飽" + Q("（「遂至窴顏山趙信城，得匈奴積粟食軍」）")], [5600, "留了一天，把剩下的糧食燒掉才回師" + Q("（「軍留一日而還，悉燒其城餘粟以歸」）")]] },
-      { title: "", at: 11, tail: 620, max: 630,
-        cam: [[0, { yaw: -0.2, pitch: 0.4, dist: 110, tx: 0, tz: -70 }], [8000, { yaw: 0.5, pitch: 0.4, dist: 220, tx: 0, tz: 0 }], [25000, { yaw: 0.95, pitch: 0.32, dist: 290, tx: 0, tz: 0 }]],
-        cards: [[400, 8800, '<div class="c2">車守騎攻、短兵破陣</div><div class="c4">段漢中把這一仗當成秦漢車騎戰法的典型戰例（頁 64、75）：</div><div class="c4">車騎同速越漠　→　武剛車自環為營　→　縱騎出擊、兩翼包抄　→　追到趙信城得積粟</div>'],
-          [9300, 17300, '<div class="c2">反例：李廣</div><div class="c4">李廣學匈奴的騎射打法，段漢中說是「邯鄲學步」（頁 73–74）：</div><div class="c4">拿匈奴的長處和匈奴比，守守不住，攻也破不了陣</div>'],
-          [17800, 25800, '<div class="c2">另一路：霍去病</div><div class="c4">霍去病出代郡，不帶輜重，因糧於敵，追到狼居胥山（頁 77–78）</div><div class="c3">衛青攜行輜重、以車制騎；霍去病輕騎急進。同一年，兩種打法</div>']],
+      { title: "", at: 11, tail: 820, max: 830,
+        cam: [[0, { yaw: -0.2, pitch: 0.4, dist: 110, tx: 0, tz: -70 }], [8000, { yaw: 0.5, pitch: 0.4, dist: 220, tx: 0, tz: 0 }], [33000, { yaw: 1.1, pitch: 0.32, dist: 290, tx: 0, tz: 0 }]],
+        cards: [[400, 8800, '<div class="c2">車守騎攻、短兵破陣</div><div class="c4">段漢中把這一仗當成衛青「車守騎攻」戰法的典型戰例（頁 75；關鍵詞見頁 64）：</div><div class="c4">車騎同速越漠　→　武剛車自環為營　→　縱騎出擊、兩翼包抄　→　追到趙信城得積粟</div>'],
+          [9300, 17300, '<div class="c2">反例：李廣</div><div class="c4">李廣學匈奴的騎射打法，段漢中說是「以己之短博敵之長」、「邯鄲學步」（頁 72–73）：</div><div class="c4">攻不能取，守不能堅。程不識說他：「虜卒犯之，無以禁也」</div>'],
+          [17800, 25800, '<div class="c2">代價</div><div class="c4">漢軍斬捕匈奴一萬九千人，匈奴從此「遠遁，而幕南無王庭」</div><div class="c4">但出塞的馬十四萬匹，回來「不滿三萬匹」（《史記》）</div>'],
+          [26300, 34000, '<div class="c2">另一路：霍去病</div><div class="c4">霍去病出代郡、右北平，「約輕齎，絕大幕」「取食於敵」，追到狼居胥山（段漢中頁 76–78）</div><div class="c3">衛青攜行輜重、以車制騎；霍去病輕騎急進。同一年，兩種打法</div>']],
         cap: [[0, ""]] }
     ];
     const SC = MB ? MBSC : [
@@ -6443,6 +6548,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     }
     function view(sc, t) {
       if (sc.cam) stage.cam(camFit(camAt(sc.cam, t)));
+      if (sc.fx) stage.fx(sc.fx, t);
       const cap = (sc.cap.filter((x) => x[0] <= t).pop() || sc.cap[0])[1];
       if (ui.cap.dataset.h !== cap) {
         ui.cap.innerHTML = cap;
@@ -6503,6 +6609,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       ui.card.style.opacity = 0;
       btn();
       night(sc.night ? 1 : sc.storm ? 2 : 0);
+      stage.fx(null);
       stage.setMap(Sp.map);
       stage.draw({ ...base, ghosts: null, units: Object.values(pre).filter((u) => u.alive) });
       const lead = stat ? 0 : (sc.lead || 0) * F, endT = DUR[i] - lead, ffOk = stage.mode === "3d";
@@ -6585,6 +6692,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       hurry();
       if (cur) await cur;
       night(false);
+      stage.fx(null);
       if (obs) obs.disconnect();
       obs = null;
       if (ui) ui.root.remove();
@@ -6714,7 +6822,16 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       open,
       close,
       rounds,
-      simPlan
+      simPlan,
+      // 測試用：跳到第 g 毫秒、暫停
+      seek: (g) => seek(g),
+      pause(v) {
+        paused = !!v;
+        if (ui) btn();
+      },
+      get starts() {
+        return START.slice();
+      }
     };
   })();
   window.__HS = HS;
@@ -6727,7 +6844,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       hit++;
       if (!["half", "destroy", "push"].includes(b.result)) held++;
     }
-    return `${histVideo(map0)}<div class="card"><h3>車守騎攻：雙方各做到了沒有</h3><ul class="rep"><li><b>車守</b>：藍軍的車營挨了 ${hit} 次衝擊，擋下 ${held} 次。${hit ? "" : "這一局沒有人去衝車營。"}</li><li><b>騎攻</b>：側背得手藍軍 ${fin.S.flank.B} 次、紅軍 ${fin.S.flank.R} 次。正面只打得退，要擊潰一軍得從側面或背後打。</li></ul><p class="quote">「車守騎攻、短兵破陣。」（段漢中〈秦漢車、騎戰法研究〉，頁 64）</p></div>`;
+    return `${histVideo(map0)}<div class="card"><h3>車守騎攻：雙方各做到了沒有</h3><ul class="rep"><li><b>車守</b>：藍軍的車營挨了 ${hit} 次衝擊，擋下 ${held} 次。${hit ? "" : "這一局沒有人去衝車營。"}</li><li><b>騎攻</b>：側背得手藍軍 ${fin.S.flank.B} 次、紅軍 ${fin.S.flank.R} 次。正面只打得退，要擊潰一軍得從側面或背後打。</li></ul><p class="quote">「大將軍令武剛車自環為營，而縱五千騎往當匈奴。」（《史記・衛將軍驃騎列傳》）</p><p class="quote">衛青「創制『車守騎攻』戰法」，漠北會戰是它的典型戰例。（段漢中〈秦漢車、騎戰法研究〉，頁 75；「車守騎攻」「短兵破陣」是該文的關鍵詞，頁 64）</p></div>`;
   }
   function riverReview(fin) {
     const st = riverStats(fin);
