@@ -5189,7 +5189,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       },
       zoom(k) {
         intro = null;
-        cam.dist = clamp(cam.dist * k, 45, 340);
+        cam.dist = clamp(cam.dist * k, 45, Math.max(340, home2 ? home2.dist * 1.3 : 340));
       },
       // 名牌三段：簡（名字、兵力、地形處境）→ 詳（加上陣形加成）→ 關
       tags(v) {
@@ -6699,7 +6699,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         ta.focus();
         ta.select();
         try {
-          navigator.clipboard.writeText(ta.value);
+          const pr = navigator.clipboard && navigator.clipboard.writeText(ta.value);
+          if (pr && pr.catch) pr.catch(() => {
+          });
         } catch (er) {
         }
         try {
@@ -6836,7 +6838,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
   <li><b>僵持</b>：兩軍同時走進同一點，如果分不出勝負（勢均力敵，或佔上風的一方也攻不動），雙方各折 0.5，<b>一起留在那一點上咬住</b>，不會各退一步。僵持中的一軍不能轉向、變陣、橫移，只能<b>猛攻</b>（擊鼓或下令前進）、<b>守住</b>，或<b>往後脫離</b>（這時不算佯退${MB && P.disHit ? `；對手如果沒有一起走開，會趁它轉身追打，<b>折 ${P.disHit}</b>，所以被咬住就是被牽制` : ""}）。它的面向不變，所以另一軍可以趁它被咬住，從它的側面或背後打：用一軍牽制、另一軍側擊。在同一點上僵持時，高地不加成。</li>
   <li><b>被打退往哪裡退</b>：背向打它的那一軍退一格（好幾軍一起打，看攻勢最強的那一軍）。那一格出界、是樹林，或被任何部隊佔住，就改退向自己的後方；兩邊都退不了，才<b>潰散</b>。所以從側面打，會把對方擠向另一側；前後夾住、或把它逼到邊上，才是殺招（《孫子・九地》「死地」：無路可退的地方）。</li>
   <li><b>追擊</b>：把對方打退了，主攻的一軍就跟著往前，佔住對方退出的那一點，下一回合還貼著它（好幾軍一起打，由攻擊力最強的一軍進佔，其餘各軍收兵回原位）；沒打退就留在原地。進佔會離開原本的位置（例如下了高地），也可能被引進對方的口袋。不想追的話，單獨給這一軍下攻擊命令時，可以交代「打退不追，收兵回原位」。照金鼓、方案前進而打起來的一軍，一律打退就進佔。</li>
-  <li><b>看得到什麼</b>：${sightOf({ map: CUR_MAP || (ONLY ? ONLY_MAP : null) }) ? "<b>每一軍只看得到兩步以內的敵軍</b>（前後左右各算一步，斜角算兩步），<b>站在高地上看得比較遠，三步</b>。兩步以內的敵軍，兵種、陣形、兵力也看得到。更遠的地方罩著霧：敵軍走進霧裡，畫面上只留下一個虛線框，標著上次看到它的位置和回合，它現在不一定還在那裡；開戰時只知道對方列陣的位置。你的部隊走進霧裡，對方也一樣看不到。" + (MB ? "<b>兩軍接戰之後會颳一次大風</b>（在第 4 到 6 回合之間，每局不同，前一回合會先起風）：連續三回合，雙方都只看得到相鄰一格，站在高地上也看不遠。" : "") : "敵軍的位置和面向一直看得到；兵種、陣形、兵力要靠近到兩格以內才看得到；看過之後走遠了，名牌會照上次看到的樣子顯示，後面加「？」（例如「戰車 4 乘？」）。"}第 ${P2.scoutRound} 回合起，斥候回報對方戰車在哪一軍。對方的命令看不到，雙方同時下令。</li>
+  <li><b>看得到什麼</b>：${sightOf({ map: CUR_MAP || (ONLY ? ONLY_MAP : null) }) ? "<b>每一軍只看得到兩步以內的敵軍</b>（前後左右各算一步，斜角算兩步），<b>站在高地上看得比較遠，三步</b>。兩步以內的敵軍，兵種、陣形、兵力也看得到。更遠的地方罩著霧：敵軍走進霧裡，畫面上只留下一個虛線框，標著上次看到它的位置和回合，它現在不一定還在那裡；開戰時只知道對方列陣的位置。你的部隊走進霧裡，對方也一樣看不到。" + (MB ? "<b>第 4 到 6 回合之間會颳一次大風</b>（大約是兩軍接戰的時候；哪一回合每局不同，前一回合會先起風）：連續三回合，雙方都只看得到相鄰一格，站在高地上也看不遠。" : "") : "敵軍的位置和面向一直看得到；兵種、陣形、兵力要靠近到兩格以內才看得到；看過之後走遠了，名牌會照上次看到的樣子顯示，後面加「？」（例如「戰車 4 乘？」）。"}第 ${P2.scoutRound} 回合起，斥候回報對方戰車在哪一軍。對方的命令看不到，雙方同時下令。</li>
   <li><b>勝負</b>：先被擊潰兩軍的一方輸。打滿回合，比<b>側背得手</b>的次數（從側面或背後打、而且打贏）；一樣多再比剩餘兵力（要多 15% 以上），否則平手。</li></ul>`;
   }
   // 出征前的軍事訓練：一人一台，掃這個條碼直接進訓練關卡（網路版的 train.html）
@@ -7838,6 +7840,19 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         const t = e.target.closest("[data-rv]");
         if (!t) return true;
         const a = t.dataset.rv;
+        if (a === "close") {
+          // 重播演到一半就按離開：先把演出停下來，等它收完再回到原本的畫面
+          on = false;
+          auto = false;
+          hurry();
+          const fin = () => {
+            stage.setMap(CUR_MAP);
+            after && after();
+          };
+          if (busy) busy.then(fin);
+          else fin();
+          return true;
+        }
         if (a === "skip") hurry();
         else if (a === "stop") {
           auto = false;
@@ -7855,10 +7870,6 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         else if (a === "text") {
           const d = get();
           modal(`<h2>整場指揮紀錄</h2><p class="sub">每一軍一行：命令來源、預期的動作、實際發生的事。✓ 照命令執行，△ 被戰況改變，✗ 程式沒有照命令做。</p><textarea class="rectxt" readonly>${esc(recText(d.rounds, d.sides, CUR_CMD === "lead"))}</textarea><div class="mrow"><button class="btn" data-copy="1">複製全部</button></div>`);
-        } else if (a === "close") {
-          on = false;
-          stage.setMap(CUR_MAP);
-          after && after();
         }
         return true;
       }
