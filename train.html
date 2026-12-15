@@ -1321,10 +1321,18 @@ function volley(shooters,o){
   const dmg=o.dmg||1,frac=o.frac==null?1:o.frac,range=o.range||40;
   const live=(o.targets||G.foes).filter(u=>u.alive&&!u.hidden);if(!live.length)return 0;let n=0;
   for(const s of shooters){if(Math.random()>frac)continue;
-    let cands=[];for(const u of live){const d=Math.hypot(u.x-s.x,u.z-s.z);if(d<range)cands.push([d+(u.inside?-12:0)+(u.st==='charge'?-6:0),u]);}
+    // 站在車營上的弩手只射自己面前（營外那一側）的敵騎，不隔著營地往對面射；衝進營裡的，只有附近的弩手回身射
+    const hasC=s.cx!=null,nl=hasC?Math.hypot(s.x-s.cx,s.z-s.cz)||1:1,nx=hasC?(s.x-s.cx)/nl:0,nz=hasC?(s.z-s.cz)/nl:0;
+    let cands=[];for(const u of live){const d=Math.hypot(u.x-s.x,u.z-s.z);if(d>=range)continue;
+      if(hasC){if(u.inside){if(d>9)continue;}else if((u.x-s.x)*nx+(u.z-s.z)*nz<.3*d)continue;}
+      cands.push([d+(u.inside?-12:0)+(u.st==='charge'?-6:0),u]);}
     if(!cands.length)continue;cands.sort((a,b)=>a[0]-b[0]);const u=cands[Math.min(cands.length-1,(Math.random()*Math.min(5,cands.length))|0)][1];
     const T=rand(.55,.8)+Math.hypot(u.x-s.x,u.z-s.z)/90;const lead=Math.min(1,T);
-    const tx=u.x+Math.sin(u.yaw)*u.sp*(u.amp>.3?1:0)*lead*.8,tz=u.z+Math.cos(u.yaw)*u.sp*(u.amp>.3?1:0)*lead*.8;
+    // 提前量：箭落地時騎兵會往前跑一段，但衝到車營就被擋住，所以落點不能算到營地裡面去
+    const lx=Math.sin(u.yaw)*u.sp*(u.amp>.3?1:0)*lead*.8,lz=Math.cos(u.yaw)*u.sp*(u.amp>.3?1:0)*lead*.8;let lk=1;
+    if(hasC&&!u.inside)while(lk>0&&(u.x+lx*lk-s.x)*nx+(u.z+lz*lk-s.z)*nz<1.5)lk-=.25;
+    const tx=u.x+lx*Math.max(0,lk),tz=u.z+lz*Math.max(0,lk);
+    if(window.__VOL){const V=window.__VOL;V.n++;if(hasC&&(tx-s.x)*nx+(tz-s.z)*nz<0)V.back++;}
     if(arrowPool.shoot(s.x,(s.y||0)+2.4,s.z,tx,1.4,tz,T,rand(2,4),(bx_,bz)=>{if(u.alive&&Math.hypot(u.x-bx_,u.z-bz)<2.4)hurtFoe(u,{dmg,kb:1.5},s.x,s.z,true);}))n++;
   }
   if(n)snd('bow');return n;
@@ -1715,7 +1723,7 @@ const ACT1={
     A1.waves=[{t:1,n:22},{t:15,n:26},{t:29,n:30}];A1.groups=[];A1.cueQ=[];A1.passT=0;
     A1.st.hits=0;A1.st.presses=0;
   },
-  shooters(){return A1.xb.filter(f=>f.alive&&f.car.linked&&f.car.anim<0).map(f=>({x:f.x,y:1.3,z:f.z}));},
+  shooters(){return A1.xb.filter(f=>f.alive&&f.car.linked&&f.car.anim<0).map(f=>({x:f.x,y:1.3,z:f.z,cx:0,cz:0}));},
   drum(){cuePress();},
   /* 一隊騎兵衝鋒 → 出現一次時機圈；結果決定這一隊被不被擋下 */
   startCue(grp){
@@ -2409,7 +2417,7 @@ const ACT3={
     const showW=G.ph==='march'||G.ph==='feint'||G.ph==='chasing'||G.ph==='wait'||(G.ph==='ambush'&&A3.st.mode==='ring');
     A3.warnSet.render(showW?A3.cars.filter(c=>c.state!=='abandoned'&&c.state!=='towed'&&!c.hidden&&c.morale<40).map(c=>({x:c.x,z:c.z,s:1.35+.12*Math.sin(clock*6)})):[]);
   },
-  shooters(){const out=[];for(const c of A3.cars){if(!c.linked)continue;for(const f of c.crew)if(f.alive&&!f.fled&&f.kind==='songXbow')out.push({x:f.x,y:1.6,z:f.z});}return out;},
+  shooters(){const out=[];for(const c of A3.cars){if(!c.linked)continue;for(const f of c.crew)if(f.alive&&!f.fled&&f.kind==='songXbow')out.push({x:f.x,y:1.6,z:f.z,cx:A3.rc[0],cz:A3.rc[1]});}return out;},
   drum(){cuePress();},
   drumOld(){const g=beatPress();if(g==='dup'||g===null)return;
     if(g){volley(this.shooters(),{dmg:2.4*(1+.15*BEAT.streak),frac:1});snd('drum');popText(P.x,3.2,P.z,'齊射','#ffe08a');}else{volley(this.shooters(),{dmg:1,frac:.3});popText(P.x,3.2,P.z,'亂射','#ff8a66');}},
