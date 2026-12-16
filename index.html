@@ -6858,6 +6858,10 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     }
     return `<div class="card"><h2>第一部分：出征前的軍事訓練</h2><p class="sub">開戰前先讓每位同學用自己的手機或平板掃這個條碼，一個人玩，約 5 分鐘：把兵車結成車營、擋住騎兵。打完再掃上面的紅藍條碼分隊對戰。</p><div class="qr"><div><b>軍事訓練</b>${q}<a href="${u}" target="_blank">${esc(u)}</a></div></div></div>`;
   }
+  // 老師自己的平板：掃這個條碼看戰況（完整部署與命令，只看不操作）；收在折疊裡，免得同學掃錯
+  function watchQr() {
+    return `<div class="card"><details><summary><b>老師用平板看戰況</b>（點開顯示條碼，不要讓同學掃）</summary><p class="sub">用老師自己的平板或手機掃這個條碼，就能隨時看雙方的部署、命令和每回合的戰況，也能重播。它只看不操作；這台電腦的這一頁要一直開著，開戰和結算仍在這裡按（或勾選下面的自動結算）。</p>${qrBlock([["watch", "老師平板・看戰況"]])}</details></div>`;
+  }
   function qrBlock(list = [["red", "紅軍"], ["blue", "藍軍"]]) {
     const web = /^https?:$/.test(location.protocol) && !/claudeusercontent|claude\.ai/.test(location.host) || !window.ZF_ONLINE;
     const base = web ? location.origin + location.pathname : window.ZF_ONLINE, url = (r) => `${base}?role=${r}&room=${room}${web ? LQ : ""}`;
@@ -8405,7 +8409,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       document.body.classList.toggle("entry", !master);
       if (!master) {
         stage.clear();
-        panel.innerHTML = `<div class="card"><h2>掃條碼加入</h2><p class="sub">這一頁不會顯示任何一方的部署。紅藍兩隊各用一台裝置掃自己的條碼；兩隊在不同教室時，把條碼下面的網址傳給那一隊也可以。</p>${qrBlock()}</div>${MB ? trainQr() : ""}
+        panel.innerHTML = `<div class="card"><h2>掃條碼加入</h2><p class="sub">這一頁不會顯示任何一方的部署。紅藍兩隊各用一台裝置掃自己的條碼；兩隊在不同教室時，把條碼下面的網址傳給那一隊也可以。</p>${qrBlock()}</div>${MB ? trainQr() : ""}${watchQr()}
         <div class="card">${controls()}
         <div class="row"><button class="btn" data-a="master">進入主控畫面（看得到雙方部署，不要投影）</button></div></div>${cmdCard((MB ? "free" : H.cmd || DEF_CMD))}`;
         return;
@@ -8490,6 +8494,82 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       render();
     });
   }
+  // 老師用平板看戰況：只讀老師電腦那一頁（主機）發布的完整狀態，看得到雙方部署與命令，不能操作
+  function watchUI(be) {
+    let H = null, playedKey = "", playing = false, firstView = true;
+    document.body.classList.add("screen");
+    const review = makeReview(() => ({ rounds: H && H.S ? H.logs.map((l, i) => ({ log: l, pre: H.snaps[i].units, post: (H.snaps[i + 1] || H.S).units })) : [], sides: ["B", "R"], base: {}, full: H && H.S ? { snaps: H.snaps, S: H.S } : null, back: "回到看戰況" }), () => render());
+    const stat = (s) => {
+      if (H.phase === "setup") return H.setups[s] ? '<span class="okc">✓ 布陣已送出</span>' : "布陣中…";
+      if (H.phase === "play") return H.ords[s] ? '<span class="okc">✓ 已下令</span>' : "討論中…";
+      return "";
+    };
+    const ordTxt = (s, o) => `${o.hui ? "舉旝；" : ""}${o.dam ? H.S && damCanBuild(H.S, SK[s]) ? "囊沙壅水；" : "決水；" : ""}${o.gen ? "主將移往" + NM3[o.gen] + "；" : ""}${o.signal === "drum" ? "擊鼓" : "鳴金"}${(o.flags || []).map((f) => `；${NM3[f.u]}${H.S && H.S.gen && H.S.gen[SK[s]].at === f.u && !o.gen ? "親率" : H.S && H.S.gen ? "傳令" : "旗令"}「${{ adv: "前進", diagL: "左斜進", diagR: "右斜進", left: "向左", right: "向右", back: "後撤（佯退）", backL: "向左後退", backR: "向右後退", turnL: "向左轉", turnR: "向右轉", turnB: "向後轉", hold: "固守", form: "變" + (FORMN[f.form] || "") }[f.k]}」`).join("")}`;
+    function render() {
+      bar.innerHTML = `<b>老師平板・看戰況</b><span class="chip">房號 ${esc(room)}</span>${H && H.S ? chips(H.S) : ""}<span class="sp"></span><button class="btn sm" data-rules="1">規則</button>`;
+      if (!H || !H.phase) {
+        panel.innerHTML = '<div class="card">等老師電腦開房間…<p class="sub">老師電腦上「老師：開新房間」那一頁要一直開著，遊戲是在那一頁運算的。</p></div>';
+        stage.draw({ units: [] });
+        return;
+      }
+      if (playing) return;
+      if (review.active && review.render()) return;
+      const last = H.logs && H.logs.length ? H.logs[H.logs.length - 1] : null;
+      let extra = "";
+      if (H.phase === "setup") extra = `<p>${tag("blue")}　${stat("blue")}</p><p>${tag("red")}　${stat("red")}</p><p class="sub">雙方布陣都送出後，由老師電腦按「開戰」。</p>`;
+      if (H.phase === "play") extra = `<h2>第 ${H.S.round} 回合</h2>` + ["blue", "red"].map((s) => `<p>${tag(s)}　${H.ords[s] ? esc(ordTxt(s, H.ords[s])) : "尚未下令（討論中…）"}</p>`).join("") + `<p class="sub">${H.auto ? "雙方都送出後 3 秒自動結算。" : "雙方都送出後，由老師電腦按「結算」。"}</p>`;
+      panel.innerHTML = `<div class="card">${extra}<p class="sub">這台平板只看不操作：看得到雙方部署和命令，<b>不要讓同學看到</b>。</p>${H.logs.length && H.phase !== "over" ? '<div class="row"><button class="btn" data-review="1">▶ 指揮紀錄與重播</button></div>' : ""}</div>
+      ${H.phase === "over" ? finalHtml({ S: H.S, logs: H.logs, setups: H.setups, snaps: H.snaps }) : last ? reportHtml(last) : ""}`;
+      if (H.S) {
+        const units = Object.values(H.S.units).filter((u) => u.alive), arrows = [], marks = [];
+        for (const s of ["blue", "red"]) {
+          const o = H.ords[s];
+          if (!o || H.phase !== "play") continue;
+          const fl = Object.fromEntries((o.flags || []).map((f) => [f.u, f]));
+          for (const n of ["L", "M", "R"]) {
+            const id = SK[s] + n, u = H.S.units[id];
+            if (!u.alive) continue;
+            const f = fl[n], k = f ? f.k : o.signal === "drum" && !(H.S.cmd === "lead" && u.plan === "hold") ? "adv" : "hold";
+            const p = optionsFor(H.S, id).find((z) => z.k === k && (k !== "form" || z.form === f.form));
+            if (p && p.eng && p.t === "atk") marks.push({ id, text: "猛攻", col: OR });
+            else if (p && (p.t === "move" || p.t === "atk")) arrows.push({ from: [u.x, u.y], to: [p.x, p.y], col: p.t === "atk" ? OR : s === "blue" ? BLUE : RED, w: f ? 9 : 6, op: f ? 1 : 0.55, s0: 44, e0: p.t === "atk" ? 50 : 20 });
+            else if (f) marks.push({ id, text: { turnL: "原地左轉", turnR: "原地右轉", turnB: "原地後轉", hold: "固守", form: "變" + (FORMN[f.form] || "") }[k] || "固守", col: OK });
+          }
+        }
+        stage.draw({ units, arrows, marks });
+      } else stage.draw({ units: [] });
+    }
+    panel.onclick = (e) => {
+      review.click(e);
+    };
+    bar.onclick = (e) => {
+      const t = e.target.closest("button");
+      if (t && t.dataset.rules) modal(rulesHtml());
+    };
+    be.on("host", async (h) => {
+      if (!h || !h.phase) {
+        H = null;
+        render();
+        return;
+      }
+      H = h;
+      CUR_CMD = (MB ? "free" : H.cmd || DEF_CMD);
+      CUR_MAP = H.S && H.S.map || H.map || null;
+      stage.setMap(CUR_MAP);
+      const last = H.logs.length ? H.logs[H.logs.length - 1] : null, pk = last ? `${H.game}:${last.round}:${H.logs.length}` : "";
+      if (pk && pk !== playedKey && !firstView && !playing) {
+        playedKey = pk;
+        playing = true;
+        await review.stop();
+        render();
+        await stage.play({ log: last, pre: H.snaps[H.snaps.length - 1].units }, H.S.units, {}, { skip: false });
+        playing = false;
+      } else if (pk) playedKey = pk;
+      firstView = false;
+      render();
+    });
+    render();
+  }
   function screenUI(be) {
     let V = null, playedKey = "", playing = false, firstView = true;
     document.body.classList.add("screen");
@@ -8551,7 +8631,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     panel.onclick = null;
     stage.onPick(null);
     bar.onclick = null;
-    if (!["red", "blue", "ref", "screen"].includes(role)) return home();
+    if (!["red", "blue", "ref", "screen", "watch"].includes(role)) return home();
     if (!room) {
       if (role === "ref") {
         location.search = `?role=ref&room=${Array.from({ length: 4 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(Math.random() * 24)]).join("")}${LQ}`;
@@ -8573,6 +8653,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     }
     if (role === "ref") return refUI(be);
     if (role === "screen") return screenUI(be);
+    if (role === "watch") return watchUI(be);
     playerUI(be, role);
   }
   boot();
