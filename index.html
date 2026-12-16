@@ -6171,7 +6171,9 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
   // 電腦的難度（單人模式）：easy＝逐軍挑命令時加一點亂數，會走出不是最好的棋；std＝原本的精算。AI_LV[side] 沒設就是 std
   var AI_LV = {}, AI_EASY = 8, AI_PICK = (() => {
     try {
-      return localStorage.getItem("cs-ailv") || (window.ZF_ONLY === "mobei" ? "easy" : "std");
+      // 出塞：不給選難度，固定簡單（電腦挑命令時多一點隨機）
+      if (window.ZF_ONLY === "mobei") return "easy";
+      return localStorage.getItem("cs-ailv") || "std";
     } catch (e) {
       return window.ZF_ONLY === "mobei" ? "easy" : "std";
     }
@@ -6309,7 +6311,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     const pubLog = (log) => ({ round: log.round, moves: log.moves.filter((m) => !pubHide(log).includes(m.id)), notes: log.notes.filter((n) => !["wood", "genmove", "genlost", "gensucc", "build", "nobuild", "dammed"].includes(n.t) && !(n.id && pubHide(log).includes(n.id))), orders: {}, audit: null, ...log.storm ? { storm: true } : {}, ...log.flood ? { flood: log.flood } : {}, ...log.map0 ? { map0: mapView(log.map0, !log.damKnow), map1: mapView(log.map1, !log.damKnow) } : {}, battles: log.battles.map((b) => ({ ...b, text: { head: b.text.head, calc: "" } })) });
     function publish() {
       H.rev++;
-      const st = { phase: H.phase, game: H.game, ready: { blue: !!H.setups.blue, red: !!H.setups.red }, sent: { blue: !!H.ords.blue, red: !!H.ords.red }, maxRounds: H.maxRounds, rev: H.rev, map: H.map || PLAIN_MAP, mapMode: H.mapMode, cmd: H.cmd || DEF_CMD };
+      const st = { phase: H.phase, game: H.game, ready: { blue: !!H.setups.blue, red: !!H.setups.red }, sent: { blue: !!H.ords.blue, red: !!H.ords.red }, maxRounds: H.maxRounds, rev: H.rev, map: H.map || PLAIN_MAP, mapMode: H.mapMode, cmd: (MB ? "free" : H.cmd || DEF_CMD) };
       const last = H.logs.length ? H.logs[H.logs.length - 1] : null, prev = H.snaps.length ? H.snaps[H.snaps.length - 1] : null;
       const fin = H.phase === "over" ? { S: H.S, logs: H.logs, setups: H.setups, snaps: H.snaps } : null;
       for (const s of SIDES) {
@@ -6330,7 +6332,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     }
     function start() {
       if (H.phase !== "setup" || !H.setups.blue || !H.setups.red) return false;
-      H.S = newGame(H.setups.blue, H.setups.red, { maxRounds: H.maxRounds, map: H.map || PLAIN_MAP, cmd: H.cmd || DEF_CMD });
+      H.S = newGame(H.setups.blue, H.setups.red, { maxRounds: H.maxRounds, map: H.map || PLAIN_MAP, cmd: (MB ? "free" : H.cmd || DEF_CMD) });
       H.phase = "play";
       H.ords = { blue: null, red: null };
       H.logs = [];
@@ -7585,7 +7587,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     ${MB ? `<h3>第一部分：出征前的軍事訓練（一個人玩，約 5 分鐘）</h3>
     <div class="row"><button class="btn" data-train="1">把兵車結成車營，擋住騎兵</button></div>
     <h3>第二部分：對戰。一個人先試玩（對電腦）</h3>` : "<h3>一個人先試玩（對電腦）</h3>"}
-    <div class="row"><span class="sub">電腦的強度：</span>${[["easy", "簡單"], ["std", "標準"]].map(([k, n]) => `<button class="btn pick${AI_PICK === k ? " on" : ""}" data-lvl="${k}">${n}</button>`).join("")}</div>
+    ${MB ? "" : `<div class="row"><span class="sub">電腦的強度：</span>${[["easy", "簡單"], ["std", "標準"]].map(([k, n]) => `<button class="btn pick${AI_PICK === k ? " on" : ""}" data-lvl="${k}">${n}</button>`).join("")}</div>`}
     <div class="row"><button class="btn bB" data-solo="blue">我當藍軍</button><button class="btn bR" data-solo="red">我當紅軍</button></div>
     ${ART ? '<p class="sub">這一頁是單機試玩版。兩隊各用一台裝置連線的版本，要放在課程網站上才能用。</p>' : `
     <h3>課堂連線</h3>
@@ -8014,7 +8016,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const mapOn = (m) => V && V.mapMode === m ? " on" : "";
       const mapBtns = soloHost && !sent && !ONLY ? `<p class="sub"><b>換地圖</b>（河川地圖有三張）：</p><div class="row"><button class="btn${mapOn("river4")}" data-map="river4">河川：夾水對陣（雙方條件相同）</button><button class="btn${mapOn("river")}" data-map="river">河川：泓水（藍軍渡河）</button><button class="btn${mapOn("river2")}" data-map="river2">河川：夾水而陳</button><button class="btn${mapOn("random")}" data-map="random">${V && V.mapMode === "random" ? "再換一張隨機地形" : "隨機地形（高地、泥淖、樹林）"}</button><button class="btn${mapOn("plain")}" data-map="plain">純平原</button></div>` : "";
       const cm = cmdOf();
-      const cmdBtns = soloHost && !sent ? `<div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${cm === c ? "on" : ""}" data-cmd="${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div>` : "";
+      const cmdBtns = soloHost && !sent && !MB ? `<div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${cm === c ? "on" : ""}" data-cmd="${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div>` : "";
       const genPick = cm === "lead" ? `<h3>主將在哪一軍</h3><div class="row">${["L", "M", "R"].map((n) => `<button class="btn pick ${(st.gen || "M") === n ? "on" : ""}" data-gen="${n}">${NM3[n]}</button>`).join("")}</div>
       <p class="sub">主將所在的一軍，每回合都能直接下令。對方看不到你的主將在哪一軍。開戰後要換軍，得花一回合在路上。</p>` : "";
       return `${mapCard(V && V.map, mapBtns)}${cmdCard(cm, cmdBtns)}${MB ? `<div class="card">${matchupHtml()}</div>` : ""}<div class="card"><h2>秘密布陣</h2><p class="sub">對方只知道你們的總兵力（${CARN({ side: me })} 6 ${CARU({ side: me })}、${INFW} 180 ${INFU}），看不到怎麼分配。</p>
@@ -8405,14 +8407,14 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         stage.clear();
         panel.innerHTML = `<div class="card"><h2>掃條碼加入</h2><p class="sub">這一頁不會顯示任何一方的部署。紅藍兩隊各用一台裝置掃自己的條碼；兩隊在不同教室時，把條碼下面的網址傳給那一隊也可以。</p>${qrBlock()}</div>${MB ? trainQr() : ""}
         <div class="card">${controls()}
-        <div class="row"><button class="btn" data-a="master">進入主控畫面（看得到雙方部署，不要投影）</button></div></div>${cmdCard(H.cmd || DEF_CMD)}`;
+        <div class="row"><button class="btn" data-a="master">進入主控畫面（看得到雙方部署，不要投影）</button></div></div>${cmdCard((MB ? "free" : H.cmd || DEF_CMD))}`;
         return;
       }
       if (playing) return;
       if (review.active && review.render()) return;
       const last = H.logs.length ? H.logs[H.logs.length - 1] : null;
       let extra = "";
-      if (H.phase === "setup") extra = `<p><b>指揮方式</b>：${CMDN[H.cmd || DEF_CMD]}</p><div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${(H.cmd || DEF_CMD) === c ? "on" : ""}" data-a="cmd-${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div><p class="sub">自由指揮（預設）：三軍每回合都能下令。主將親率：主將所在的一軍，再對另一軍下令，第三軍照方案。金鼓一旗：只有一面旗，其餘只聽金鼓。開戰後不能換。</p><p><b>地形</b>：${H.map && H.map.river ? `${H.map.name}（河川）：${riverGoal(H.map)}${damGoal(H.map)}` : mapKinds(H.map).length ? mapKinds(H.map).map((k) => TERRAIN[k].name).join("、") + "（隨機）" : "純平原"}</p><div class="row"${ONLY ? ' style="display:none"' : ""}><button class="btn" data-a="map-random">換一張地圖</button><button class="btn" data-a="map-plain">純平原</button><button class="btn ${H.mapMode === "river" ? "on" : ""}" data-a="map-river">河川：泓水（藍軍渡河）</button><button class="btn ${H.mapMode === "river2" ? "on" : ""}" data-a="map-river2">河川：夾水而陳</button><button class="btn ${H.mapMode === "river3" ? "on" : ""}" data-a="map-river3">河川：濰水舊版（藍軍一開始就有堰）</button><button class="btn ${H.mapMode === "river4" ? "on" : ""}" data-a="map-river4">河川：夾水對陣（雙方條件相同；同學的畫面不會出現戰役名稱）</button></div>${ONLY ? "" : '<p class="sub">換地圖後，已送出的布陣仍然有效；同學的畫面會立刻換成新地形，可以請他們再調整。</p>'}<p>${tag("blue")}　${H.setups.blue ? setupTxt(H.setups.blue, "B") : "尚未送出"}</p><p>${tag("red")}　${H.setups.red ? setupTxt(H.setups.red, "R") : "尚未送出"}</p><div class="row"><span>回合上限</span><button class="btn rnd" data-a="max-">－</button><b class="num">${H.maxRounds}</b><button class="btn rnd" data-a="max+">＋</button></div>`;
+      if (H.phase === "setup") extra = `${MB ? "" : `<p><b>指揮方式</b>：${CMDN[(MB ? "free" : H.cmd || DEF_CMD)]}</p><div class="row">${["free", "lead", "flag"].map((c) => `<button class="btn pick ${((MB ? "free" : H.cmd || DEF_CMD)) === c ? "on" : ""}" data-a="cmd-${c}">${CMDN[c]}${c === "free" ? "<small>預設</small>" : c === "lead" ? "<small>加上古代通訊限制</small>" : "<small>限制最嚴</small>"}</button>`).join("")}</div><p class="sub">自由指揮（預設）：三軍每回合都能下令。主將親率：主將所在的一軍，再對另一軍下令，第三軍照方案。金鼓一旗：只有一面旗，其餘只聽金鼓。開戰後不能換。</p>`}<p><b>地形</b>：${H.map && H.map.river ? `${H.map.name}（河川）：${riverGoal(H.map)}${damGoal(H.map)}` : mapKinds(H.map).length ? mapKinds(H.map).map((k) => TERRAIN[k].name).join("、") + "（隨機）" : "純平原"}</p><div class="row"${ONLY ? ' style="display:none"' : ""}><button class="btn" data-a="map-random">換一張地圖</button><button class="btn" data-a="map-plain">純平原</button><button class="btn ${H.mapMode === "river" ? "on" : ""}" data-a="map-river">河川：泓水（藍軍渡河）</button><button class="btn ${H.mapMode === "river2" ? "on" : ""}" data-a="map-river2">河川：夾水而陳</button><button class="btn ${H.mapMode === "river3" ? "on" : ""}" data-a="map-river3">河川：濰水舊版（藍軍一開始就有堰）</button><button class="btn ${H.mapMode === "river4" ? "on" : ""}" data-a="map-river4">河川：夾水對陣（雙方條件相同；同學的畫面不會出現戰役名稱）</button></div>${ONLY ? "" : '<p class="sub">換地圖後，已送出的布陣仍然有效；同學的畫面會立刻換成新地形，可以請他們再調整。</p>'}<p>${tag("blue")}　${H.setups.blue ? setupTxt(H.setups.blue, "B") : "尚未送出"}</p><p>${tag("red")}　${H.setups.red ? setupTxt(H.setups.red, "R") : "尚未送出"}</p><div class="row"><span>回合上限</span><button class="btn rnd" data-a="max-">－</button><b class="num">${H.maxRounds}</b><button class="btn rnd" data-a="max+">＋</button></div>`;
       if (H.phase === "play") extra = (H.S.gen ? `<p class="sub">主將位置：${["blue", "red"].map((s) => SN[s] + (H.S.gen[SK[s]].at ? "在" + NM3[H.S.gen[SK[s]].at] : "轉移中")).join("；")}</p>` : "") + ["blue", "red"].map((s) => `<p>${tag(s)}　${H.ords[s] ? esc(ordTxt(s, H.ords[s])) : "尚未下令"}</p>`).join("");
       panel.innerHTML = `<div class="card">${controls()}${extra}
       <div class="row"><button class="btn" data-a="bot-blue">電腦代下：藍軍</button><button class="btn" data-a="bot-red">電腦代下：紅軍</button></div>
@@ -8472,7 +8474,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
     };
     host.onChange(async (h) => {
       H = h;
-      CUR_CMD = H.cmd || DEF_CMD;
+      CUR_CMD = (MB ? "free" : H.cmd || DEF_CMD);
       CUR_MAP = H.S && H.S.map || H.map || null;
       stage.setMap(CUR_MAP);
       const last = H.logs.length ? H.logs[H.logs.length - 1] : null, pk = last ? `${H.game}:${last.round}:${H.logs.length}` : "";
