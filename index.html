@@ -3631,41 +3631,44 @@ input[type=checkbox]{width:22px;height:22px}
     // 史實動畫專用：單于帶幾百壯騎往西北突圍（《史記・衛將軍驃騎列傳》「單于遂乘六驘，壯騎可數百，直冒漢圍西北馳去」）
     // 平常不建、不顯示；fx("escape", t) 依時間 t（毫秒）擺位置，所以拖進度條也對得上
     let escG = null;
+    // 史實動畫用的一名匈奴騎兵（單于突圍、兩翼北逃共用）
+    function escRider(root, riders, hc, ox, oz, lead) {
+      const C = TEAMC.R;
+      const g = new T.Group();
+      g.scale.setScalar(FS * (lead ? 1.12 : 1));
+      g.add(new T.Mesh(horseGeo(hc), VCMAT));
+      const legs = [];
+      [[0.2, 0.7], [-0.2, 0.7], [0.2, -0.7], [-0.2, -0.7]].forEach(([x, z]) => {
+        const p = new T.Group();
+        p.position.set(x, 0.95, z);
+        p.add(new T.Mesh(legGeo(hc), VCMAT));
+        g.add(p);
+        legs.push(p);
+      });
+      block(0.86, 0.1, 1.15, lead ? 0xd6a94e : C.chest, 0, 1.62, -0.1, g);
+      block(0.16, 0.55, 0.5, C.legs, -0.38, 1.5, 0.05, g);
+      block(0.16, 0.55, 0.5, C.legs, 0.38, 1.5, 0.05, g);
+      block(0.56, 0.62, 0.36, lead ? 0x8e1a10 : C.torso, 0, 2.02, -0.05, g);
+      block(0.16, 0.5, 0.16, C.arms, -0.36, 2.05, 0.15, g);
+      block(0.16, 0.5, 0.16, C.arms, 0.36, 2.05, 0.15, g);
+      block(0.38, 0.38, 0.38, 14659716, 0, 2.52, -0.05, g);
+      block(0.46, 0.2, 0.46, lead ? 0x2a1a10 : C.helm, 0, 2.78, -0.05, g);
+      if (lead) {
+        block(0.12, 0.3, 0.12, 0xd6a94e, 0, 3.0, -0.05, g);
+        const cape = block(0.72, 1.0, 0.07, 0xa82a1e, 0, 1.85, -0.32, g);
+        cape.rotation.x = 0.45;
+      } else block(0.05, 2.4, 0.05, 3810840, 0.42, 2.4, 0.3, g);
+      const sh = new T.Mesh(geoShadow, shadowMat);
+      sh.scale.set(1.3, 1, 2.6);
+      sh.position.y = 0.04;
+      g.add(sh);
+      root.add(g);
+      riders.push({ g, legs, ox, oz, ph: (ox * 7.3 + oz * 3.1) % 6.28 });
+    }
     function escBuild() {
-      const root = new T.Group(), riders = [], C = TEAMC.R;
+      const root = new T.Group(), riders = [];
       scene.add(root);
-      const mk = (hc, ox, oz, lead) => {
-        const g = new T.Group();
-        g.scale.setScalar(FS * (lead ? 1.12 : 1));
-        g.add(new T.Mesh(horseGeo(hc), VCMAT));
-        const legs = [];
-        [[0.2, 0.7], [-0.2, 0.7], [0.2, -0.7], [-0.2, -0.7]].forEach(([x, z]) => {
-          const p = new T.Group();
-          p.position.set(x, 0.95, z);
-          p.add(new T.Mesh(legGeo(hc), VCMAT));
-          g.add(p);
-          legs.push(p);
-        });
-        block(0.86, 0.1, 1.15, lead ? 0xd6a94e : C.chest, 0, 1.62, -0.1, g);
-        block(0.16, 0.55, 0.5, C.legs, -0.38, 1.5, 0.05, g);
-        block(0.16, 0.55, 0.5, C.legs, 0.38, 1.5, 0.05, g);
-        block(0.56, 0.62, 0.36, lead ? 0x8e1a10 : C.torso, 0, 2.02, -0.05, g);
-        block(0.16, 0.5, 0.16, C.arms, -0.36, 2.05, 0.15, g);
-        block(0.16, 0.5, 0.16, C.arms, 0.36, 2.05, 0.15, g);
-        block(0.38, 0.38, 0.38, 14659716, 0, 2.52, -0.05, g);
-        block(0.46, 0.2, 0.46, lead ? 0x2a1a10 : C.helm, 0, 2.78, -0.05, g);
-        if (lead) {
-          block(0.12, 0.3, 0.12, 0xd6a94e, 0, 3.0, -0.05, g);
-          const cape = block(0.72, 1.0, 0.07, 0xa82a1e, 0, 1.85, -0.32, g);
-          cape.rotation.x = 0.45;
-        } else block(0.05, 2.4, 0.05, 3810840, 0.42, 2.4, 0.3, g);
-        const sh = new T.Mesh(geoShadow, shadowMat);
-        sh.scale.set(1.3, 1, 2.6);
-        sh.position.y = 0.04;
-        g.add(sh);
-        root.add(g);
-        riders.push({ g, legs, ox, oz, ph: (ox * 7.3 + oz * 3.1) % 6.28 });
-      };
+      const mk = (hc, ox, oz, lead) => escRider(root, riders, hc, ox, oz, lead);
       mk(15527116, 0, 0, true);
       const OFF = [[-3.2, -2.5], [3.2, -2.2], [-2, 3.4], [2.2, 3.2], [0, -4.6], [-5.6, 0.6], [5.4, 0.8], [-4.4, -5.6], [4.6, -5.2], [-1.6, -8.2], [2, -8.6], [-6.8, -3.6], [6.6, -3.4], [0.4, 6], [-3.8, 6.4], [3.6, 6.6], [-7.4, 3.2], [7.2, 3.4], [-5.4, 9], [5.2, 9.2], [-8.6, -7.6], [8.4, -7.2], [0, 10.4], [-2.4, -11.4]];
       OFF.forEach(([x, z], k) => mk(HORSEC.R[k % 4], x, z, false));
@@ -3716,6 +3719,40 @@ input[type=checkbox]{width:22px;height:22px}
         }
       }
       E.tag.position.set(lx, ly + 9, lz);
+    }
+    // 史實動畫專用：單于突圍後，匈奴左右兩翼從北邊兩角往北奔出畫面（「匈奴兵亦散走」）
+    // fx("flee", t)：真正的兩翼在這一段已經拿掉，換成這兩群騎兵從原位起跑；t 是這一段開演後的毫秒
+    let fleeG = null;
+    const FLEE = { t0: 400, ms: 5600, at: [[4, 6, 1], [0, 6, -1]] };
+    function fleeBuild() {
+      const root = new T.Group(), packs = [];
+      scene.add(root);
+      const OFF = [[-4.5, -1.6], [-1.5, -1.9], [1.5, -1.7], [4.5, -1.8], [-6, 1.7], [-3, 1.5], [0, 1.8], [3, 1.6], [6, 1.5], [-4.4, 4.8], [-1.4, 5], [1.6, 4.9], [4.6, 4.7], [-2.8, -5], [2.8, -5.2]];
+      for (const [cx, cy, sd] of FLEE.at) {
+        const riders = [];
+        OFF.forEach(([x, z], k) => escRider(root, riders, HORSEC.R[(k + cx) % 4], x, z, false));
+        packs.push({ cx, cy, sd, riders });
+      }
+      return { root, packs };
+    }
+    function fleePose(t) {
+      const k0 = Math.max(0, Math.min(1, (t - FLEE.t0) / FLEE.ms)), k = k0 * k0 * (2.2 - 1.2 * k0), run = t > FLEE.t0 ? 1 : 0;
+      fleeG.root.visible = k0 < 1;
+      if (!fleeG.root.visible) return;
+      for (const P of fleeG.packs) {
+        const x0 = wx(P.cx), z0 = wz(P.cy), dx = P.sd * CS * 2.2, dz = wz(P.cy + 7) - z0, yaw = Math.atan2(dx, dz), cy = Math.cos(yaw), sy = Math.sin(yaw);
+        for (const r of P.riders) {
+          const x = x0 + dx * k + r.ox * cy + r.oz * sy, z = z0 + dz * k - r.ox * sy + r.oz * cy, a = t / 1e3 * 13 + r.ph;
+          const y = Math.max(0, heightAt(x, z)) + (run ? Math.abs(Math.sin(a)) * 0.35 : 0);
+          r.g.position.set(x, y, z);
+          r.g.rotation.y = yaw;
+          const sw = run ? Math.sin(a) * 0.75 : 0;
+          r.legs[0].rotation.x = sw;
+          r.legs[1].rotation.x = -sw * 0.8;
+          r.legs[2].rotation.x = -sw;
+          r.legs[3].rotation.x = sw * 0.8;
+        }
+      }
     }
     const G = {};
     window.__G = G;
@@ -5176,12 +5213,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       },
       // 史實動畫的額外畫面：name＝"escape"（單于突圍）；不給就收起來
       fx(name, t) {
-        if (name !== "escape") {
-          if (escG) escG.root.visible = false;
-          return;
+        if (escG && name !== "escape") escG.root.visible = false;
+        if (fleeG && name !== "flee") fleeG.root.visible = false;
+        if (name === "escape") {
+          if (!escG) escG = escBuild();
+          escPose(t || 0);
+        } else if (name === "flee") {
+          if (!fleeG) fleeG = fleeBuild();
+          fleePose(t || 0);
         }
-        if (!escG) escG = escBuild();
-        escPose(t || 0);
       },
       rotate(d) {
         intro = null;
@@ -7051,16 +7091,16 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       { title: "八、黑夜混戰", k: 8, night: true, lead: 20, tail: 230,
         cam: [[0, { yaw: 0.35, pitch: 0.5, dist: 110, tx: 0, tz: 0 }], [3000, { yaw: 0.9, pitch: 0.42, dist: 80, tx: 0, tz: 0 }], [15000, { yaw: 1.1, pitch: 0.4, dist: 86, tx: 0, tz: 0 }]],
         cap: [[0, "天黑了，兩翼從左右同時打單于本部：側面 ×1.5，遊戲裡算成一擊潰散"], [4200, "黑暗中兩軍纏鬥，雙方死傷差不多" + Q("（「時已昏，漢匈奴相紛挐，殺傷大當」；索隱：「所殺傷大略相當」）")], [9800, "漢軍抓到俘虜，才知道單于天還沒黑就走了" + Q("（「漢軍左校捕虜言單于未昏而去」）")]] },
-      { title: "九、追到趙信城", k: 9, night: true, lead: 16, tail: 60,
+      { gone: ["RL", "RR"], fx: "flee", title: "九、追到趙信城", k: 9, night: true, lead: 16, tail: 160,
         cam: [[0, { yaw: 0.6, pitch: 0.5, dist: 140, tx: 0, tz: -10 }], [4000, { yaw: 0.2, pitch: 0.55, dist: 150, tx: 0, tz: -20 }]],
         cap: [[0, "漢軍立刻派輕騎連夜追，衛青率主力跟在後面；匈奴兵也四散了" + Q("（「因發輕騎夜追之，大將軍軍因隨其後。匈奴兵亦散走」）")]] },
-      { title: "九、追到趙信城", k: 10, lead: 6, tail: 60,
+      { gone: ["RL", "RR"], title: "九、追到趙信城", k: 10, lead: 6, tail: 60,
         cam: [[0, { yaw: 0.2, pitch: 0.55, dist: 150, tx: 0, tz: -20 }], [3000, { yaw: 0.1, pitch: 0.5, dist: 140, tx: 0, tz: -36 }]],
         cap: [[0, "追到天亮，走了兩百多里，還是沒追到單于" + Q("（「遲明，行二百餘里，不得單于」）")]] },
-      { title: "九、追到趙信城", k: 11, lead: 6, tail: 170,
+      { gone: ["RL", "RR"], title: "九、追到趙信城", k: 11, lead: 6, tail: 170,
         cam: [[0, { yaw: 0.1, pitch: 0.5, dist: 140, tx: 0, tz: -36 }], [6000, { yaw: -0.2, pitch: 0.4, dist: 110, tx: 0, tz: -70 }]],
         cap: [[0, "追到窴顏山下的趙信城，拿到匈奴囤的糧食，讓軍隊吃飽" + Q("（「遂至窴顏山趙信城，得匈奴積粟食軍」）")], [5600, "留了一天，把剩下的糧食燒掉才回師" + Q("（「軍留一日而還，悉燒其城餘粟以歸」）")]] },
-      { title: "", at: 11, tail: 820, max: 830,
+      { gone: ["RL", "RR"], title: "", at: 11, tail: 820, max: 830,
         cam: [[0, { yaw: -0.2, pitch: 0.4, dist: 110, tx: 0, tz: -70 }], [8000, { yaw: 0.5, pitch: 0.4, dist: 220, tx: 0, tz: 0 }], [33000, { yaw: 1.1, pitch: 0.32, dist: 290, tx: 0, tz: 0 }]],
         cards: [[400, 8800, '<div class="c2">車守騎攻、短兵破陣</div><div class="c4">段漢中把這一仗當成衛青「車守騎攻」戰法的典型戰例（頁 75；關鍵詞見頁 64）：</div><div class="c4">車騎同速越漠　→　武剛車自環為營　→　縱騎出擊、兩翼包抄　→　追到趙信城得積粟</div>'],
           [9300, 17300, '<div class="c2">反例：李廣</div><div class="c4">李廣學匈奴的騎射打法，段漢中說是「以己之短博敵之長」、「邯鄲學步」（頁 72–73）：</div><div class="c4">攻不能取，守不能堅。程不識說他：「虜卒犯之，無以禁也」</div>'],
@@ -7129,9 +7169,15 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       for (const [a, b] of plan) R.push(resolve(R[R.length - 1].S, a, b));
       return RR = R;
     }
+    // sc.gone：這一段起已經離開戰場的部隊（匈奴兩翼北逃之後），畫面上拿掉
+    const drop = (U, gone) => {
+      const u = cp(U);
+      for (const id of gone || []) if (u[id]) u[id].alive = false;
+      return u;
+    };
     const setup = (sc) => {
       const R = rounds(), stat = sc.k == null, Sp = stat ? R[sc.at || 0].S : R[sc.k - 1].S;
-      return { R, stat, Sp, pre: cp(Sp.units), base: !stat && sc.k <= 2 ? { map: Sp.map, me: "B" } : { map: Sp.map } };
+      return { R, stat, Sp, pre: drop(Sp.units, sc.gone), post: stat ? null : drop(R[sc.k].S.units, sc.gone), base: !stat && sc.k <= 2 ? { map: Sp.map, me: "B" } : { map: Sp.map } };
     };
     // 量每一段的長度。會演出的段落：把那一回合用「快轉」瞬間跑完一遍，看它總共用掉多少時間（畫面來不及顯示，看不到）
     async function measure() {
@@ -7145,10 +7191,10 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         }
         let P = 9e3;
         if (can) {
-          const { R, Sp, pre, base } = setup(sc), c = { skip: false, clock: true, ff: 1e9 };
+          const { R, Sp, pre, post, base } = setup(sc), c = { skip: false, clock: true, ff: 1e9 };
           stage.setMap(Sp.map);
           stage.draw({ ...base, ghosts: null, units: Object.values(pre).filter((u) => u.alive) });
-          await stage.play({ log: R[sc.k].log, pre }, R[sc.k].S.units, base, c).catch(() => {
+          await stage.play({ log: R[sc.k].log, pre }, post, base, c).catch(() => {
           });
           P = 1e9 - c.ff;
         }
@@ -7252,7 +7298,7 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       if (my !== tok || !on) return;
       idx = i;
       fin = false;
-      const sc = SC[i], { R, stat, Sp, pre, base } = setup(sc);
+      const sc = SC[i], { R, stat, Sp, pre, post, base } = setup(sc);
       ui.tt.textContent = sc.title;
       ui.tt.style.display = sc.title ? "" : "none";
       ui.n.textContent = `${i + 1}／${SC.length}`;
@@ -7268,13 +7314,13 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
       const go = (ff) => {
         const c = ctl = { skip: false, clock: true, hold: paused || scrub, ff: ff || 0 }, r = R[sc.k];
         started = true;
-        cur = stage.play({ log: r.log, pre }, r.S.units, base, c).catch(() => {
+        cur = stage.play({ log: r.log, pre }, post, base, c).catch(() => {
         }).then(() => {
           if (ctl === c) ctl = null;
           cur = null;
           if (my !== tok || !on) return;
           done = true;
-          stage.draw({ ...base, map: r.log.map1 || base.map, units: Object.values(r.S.units).filter((u) => u.alive) });
+          stage.draw({ ...base, map: r.log.map1 || base.map, units: Object.values(post).filter((u) => u.alive) });
         });
       };
       if (!stat && at > lead) {
