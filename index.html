@@ -7757,6 +7757,8 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         }
         i = Math.max(0, Math.min(n - 1, i));
         const r = rd(d, i), lead = CUR_CMD === "lead";
+        // 戰役結束後的重播：回顧完回合，可以直接接著播史實動畫
+        const hv = !!(d.full && d.full.S && d.full.S.over && histVideo(d.full.S.map));
         if (MB) {
           const sw = r.log && r.log.storm ? 2 : 0;
           document.body.classList.toggle("cstorm", !!sw);
@@ -7765,11 +7767,11 @@ const fd = !instant && g.fd, cg = Math.cos(g.yaw), sg = Math.sin(g.yaw);
         panel.innerHTML = `<div class="card"><h2>${d.sides.length ? "指揮紀錄與重播" : "重播"}</h2>
         ${povOk(d) ? `<div class="recbar"><b>視角</b><button class="btn" style="${povSt(!pov)}" data-rv="pov:" ${busy ? "disabled" : ""}>全貌</button><button class="btn" style="${povSt(pov === "B")}" data-rv="pov:B" ${busy ? "disabled" : ""}>藍軍當時看到的</button><button class="btn" style="${povSt(pov === "R")}" data-rv="pov:R" ${busy ? "disabled" : ""}>紅軍當時看到的</button></div>${pov ? `<p class="sub">現在是${pov === "B" ? "藍" : "紅"}軍當時的畫面：罩著霧的地方它看不到，虛線框是它以為對方還在的位置。切回「全貌」對照真正的情況。</p>` : ""}` : ""}
         <div class="recbar"><button class="btn" data-rv="prev" ${i === 0 || busy ? "disabled" : ""}>◀ 上一回合</button><b class="num">第 ${r.log.round} 回合</b><span class="sub">共 ${n} 回合</span><button class="btn" data-rv="next" ${i >= n - 1 || busy ? "disabled" : ""}>下一回合 ▶</button></div>
-        <div class="recbar">${busy ? '<button class="btn" data-rv="skip">略過這一段演出</button>' + (auto ? '<button class="btn" data-rv="stop">停止連續重播</button>' : "") : `<button class="btn go" data-rv="play">▶ 重播這一回合</button><button class="btn" data-rv="all">從第 1 回合連續重播</button>${ended ? '<button class="btn" data-rv="pre">回到這一回合開始前</button>' : ""}`}</div>
+        <div class="recbar">${busy ? '<button class="btn" data-rv="skip">略過這一段演出</button>' + (auto ? '<button class="btn" data-rv="stop">停止連續重播</button>' : "") : `${hv && i >= n - 1 && ended ? '<button class="btn go" data-hist="1">▶ 回合看完了，播放史實說明動畫</button>' : ""}<button class="btn go" data-rv="play">▶ 重播這一回合</button><button class="btn" data-rv="all">從第 1 回合連續重播</button>${ended ? '<button class="btn" data-rv="pre">回到這一回合開始前</button>' : ""}`}</div>
         <p class="sub">${busy ? "正在重播第 " + r.log.round + " 回合。" : ended ? "地圖上是這一回合結束時的位置。" : d.sides.length ? "地圖上是這一回合開始前的位置；箭頭和名牌下的小字，是各軍這一回合接到的命令。" : "地圖上是這一回合開始前的位置。"}${d.sides.length ? "按「重播」看實際發生的事，再和下面的紀錄對照。" : "按「重播」再看一次這一回合。"}</p>
         ${d.sides.length ? '<p class="sub"><b style="color:#1e8e5a">✓</b> 照命令執行　<b style="color:#b07200">△</b> 有照命令行動，但被戰況改變（遇敵、攻擊被壓住、先被打退）　<b style="color:#b3261e">✗</b> 程式沒有照命令做</p>' : '<p class="sub">投影畫面不顯示雙方的命令，戰役結束後才公開。</p>'}
         ${auditHtml(r.log, r.sides, lead, goneBefore(d.rounds, i))}
-        <div class="recbar">${d.sides.length ? '<button class="btn" data-rv="text">整場紀錄（文字，可以複製）</button>' : ""}<button class="btn" data-rv="close">${d.back || "回到遊戲"}</button></div></div>
+        <div class="recbar">${d.sides.length ? '<button class="btn" data-rv="text">整場紀錄（文字，可以複製）</button>' : ""}${hv && !busy ? '<button class="btn go" data-hist="1">▶ 播放史實說明動畫</button>' : ""}<button class="btn" data-rv="close">${d.back || "回到遊戲"}</button></div></div>
         ${reportHtml(r.log, d.base.me)}`;
         if (!busy) drawStatic();
         return true;
